@@ -6,6 +6,6 @@ setup(
                 ('share/' + package_name, ['package.xml'])],
     install_requires=['setuptools'], zip_safe=True,
     maintainer='Gabriel Ogungbure', maintainer_email='radscout-maintainer@example.invalid',
-    description='Simulation command arbitration and model-level supervisory interlocks', license='Proprietary',
+    description='Simulation command arbitration and model-level supervisory interlocks', license='MIT',
     entry_points={'console_scripts': ['radscout_safety_node = radscout_safety.node:main']},
 )

@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Self-contained Gazebo Harmonic mock industrial inspection worlds</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
-  <license>Proprietary</license>
+  <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

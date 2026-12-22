@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Supervised waypoint survey and return-to-start state machine</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
-  <license>Proprietary</license>
+  <license>MIT</license>
   <depend>rclpy</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>

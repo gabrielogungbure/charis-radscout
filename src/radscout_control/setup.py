@@ -6,6 +6,6 @@ setup(
                 ('share/' + package_name, ['package.xml'])],
     install_requires=['setuptools'], zip_safe=True,
     maintainer='Gabriel Ogungbure', maintainer_email='radscout-maintainer@example.invalid',
-    description='Analytic quadruped kinematics and conservative crawl gait', license='Proprietary',
+    description='Analytic quadruped kinematics and conservative crawl gait', license='MIT',
     entry_points={'console_scripts': ['radscout_control_node = radscout_control.node:main', 'state_adapter = radscout_control.state_adapter:main']},
 )

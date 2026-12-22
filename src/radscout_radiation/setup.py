@@ -6,6 +6,6 @@ setup(
                 ('share/' + package_name, ['package.xml'])],
     install_requires=['setuptools'], zip_safe=True,
     maintainer='Gabriel Ogungbure', maintainer_email='radscout-maintainer@example.invalid',
-    description='Synthetic investigation field, survey markers and CSV recording', license='Proprietary',
+    description='Synthetic investigation field, survey markers and CSV recording', license='MIT',
     entry_points={'console_scripts': ['radscout_radiation_node = radscout_radiation.node:main']},
 )

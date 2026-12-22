@@ -176,4 +176,6 @@ No physical robot, vendor SDK, real nuclear site map or network connection is pr
 
 Run `./scripts/run_offline_tests.sh` for the 26 deterministic tests (Python 3 and PyYAML). All passed in the development environment. Python compilation, XML/YAML parsing and shell syntax checks also passed. Actual ROS 2 colcon build, Xacro expansion, Gazebo import, sensor frame behaviour, controller activation, standing stability, dynamic locomotion and survey success remain to be tested on the target Ubuntu machine. See [validation plan](docs/VALIDATION.md).
 
-The initial repository does not grant a redistribution licence unless a licence file is added by the project owner. For development enquiries use the GitHub issue tracker. The package-maintainer email is a placeholder to avoid publishing personal contact details.
+## Licence
+
+Charis RadScout is open-source software licensed under the [MIT License](LICENSE). Copyright © 2026 Gabriel Ogungbure. External dependencies retain their respective licences. For development enquiries use the GitHub issue tracker. The package-maintainer email is a placeholder to avoid publishing personal contact details.

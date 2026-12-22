@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Synthetic investigation field, survey markers and CSV recording</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
-  <license>Proprietary</license>
+  <license>MIT</license>
   <depend>rclpy</depend>
   <depend>nav_msgs</depend>
   <depend>std_msgs</depend>

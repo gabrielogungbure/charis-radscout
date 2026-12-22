@@ -6,6 +6,6 @@ setup(
                 ('share/' + package_name, ['package.xml'])],
     install_requires=['setuptools'], zip_safe=True,
     maintainer='Gabriel Ogungbure', maintainer_email='radscout-maintainer@example.invalid',
-    description='Supervised waypoint survey and return-to-start state machine', license='Proprietary',
+    description='Supervised waypoint survey and return-to-start state machine', license='MIT',
     entry_points={'console_scripts': ['radscout_mission_node = radscout_mission.node:main']},
 )
