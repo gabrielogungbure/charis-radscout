@@ -1,0 +1,19 @@
+name: Offline algorithm and configuration tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install YAML parser
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Unit and configuration tests
+        run: bash scripts/run_offline_tests.sh
+      - name: Python and shell syntax checks
+        run: |
+          python3 -m compileall -q src scripts tests
+          for f in scripts/*.sh; do bash -n "$f"; done

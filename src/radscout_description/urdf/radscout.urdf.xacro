@@ -1,0 +1,132 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="radscout">
+  <!-- Original research model. Not a reproduction of any commercial quadruped. -->
+  <xacro:arg name="controller_config" default=""/>
+  <xacro:arg name="camera_enabled" default="true"/>
+  <xacro:property name="upper" value="0.20"/>
+  <xacro:property name="lower" value="0.20"/>
+  <xacro:property name="hip_x" value="0.205"/>
+  <xacro:property name="hip_y" value="0.145"/>
+  <material name="graphite"><color rgba="0.16 0.20 0.23 1"/></material>
+  <material name="amber"><color rgba="0.95 0.60 0.12 1"/></material>
+  <material name="silver"><color rgba="0.56 0.61 0.64 1"/></material>
+  <material name="rubber"><color rgba="0.12 0.12 0.12 1"/></material>
+  <material name="sensor"><color rgba="0.18 0.48 0.53 1"/></material>
+
+  <xacro:macro name="box_inertia" params="mass x y z ox:=0 oy:=0 oz:=0">
+    <inertial><origin xyz="${ox} ${oy} ${oz}"/><mass value="${mass}"/>
+      <inertia ixx="${mass*(y*y+z*z)/12}" ixy="0" ixz="0"
+               iyy="${mass*(x*x+z*z)/12}" iyz="0" izz="${mass*(x*x+y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+  <xacro:macro name="box" params="x y z ox:=0 oy:=0 oz:=0 color:=graphite">
+    <visual><origin xyz="${ox} ${oy} ${oz}"/><geometry><box size="${x} ${y} ${z}"/></geometry><material name="${color}"/></visual>
+    <collision><origin xyz="${ox} ${oy} ${oz}"/><geometry><box size="${x} ${y} ${z}"/></geometry></collision>
+  </xacro:macro>
+  <link name="base_link">
+    <xacro:box_inertia mass="7.0" x="0.49" y="0.25" z="0.13"/>
+    <xacro:box x="0.49" y="0.25" z="0.13" color="graphite"/>
+    <visual><origin xyz="0 0 0.073"/><geometry><box size="0.45 0.22 0.023"/></geometry><material name="amber"/></visual>
+  </link>
+
+  <xacro:macro name="leg" params="prefix x side">
+    <link name="${prefix}_hip_link">
+      <xacro:box_inertia mass="0.36" x="0.08" y="0.075" z="0.08"/>
+      <xacro:box x="0.08" y="0.075" z="0.08" color="amber"/>
+    </link>
+    <joint name="${prefix}_hip_joint" type="revolute">
+      <parent link="base_link"/><child link="${prefix}_hip_link"/>
+      <origin xyz="${x} ${side*hip_y} 0"/><axis xyz="1 0 0"/>
+      <limit lower="-0.60" upper="0.60" effort="30" velocity="4.0"/>
+      <dynamics damping="0.18" friction="0.04"/>
+    </joint>
+    <link name="${prefix}_thigh_link">
+      <xacro:box_inertia mass="0.65" x="0.047" y="0.047" z="${upper}" oz="${-upper/2}"/>
+      <xacro:box x="0.047" y="0.047" z="${upper}" oz="${-upper/2}" color="silver"/>
+    </link>
+    <joint name="${prefix}_thigh_joint" type="revolute">
+      <parent link="${prefix}_hip_link"/><child link="${prefix}_thigh_link"/>
+      <origin xyz="0 0 0"/><axis xyz="0 1 0"/>
+      <limit lower="-1.40" upper="0.90" effort="36" velocity="4.0"/>
+      <dynamics damping="0.25" friction="0.04"/>
+    </joint>
+    <link name="${prefix}_calf_link">
+      <xacro:box_inertia mass="0.36" x="0.036" y="0.036" z="${lower}" oz="${-lower/2}"/>
+      <xacro:box x="0.036" y="0.036" z="${lower}" oz="${-lower/2}" color="graphite"/>
+      <!-- Sphere is integrated in the calf link (no actuated ankle). -->
+      <visual><origin xyz="0 0 ${-lower}"/><geometry><sphere radius="0.028"/></geometry><material name="rubber"/></visual>
+      <collision name="${prefix}_foot_collision"><origin xyz="0 0 ${-lower}"/><geometry><sphere radius="0.028"/></geometry></collision>
+    </link>
+    <joint name="${prefix}_knee_joint" type="revolute">
+      <parent link="${prefix}_thigh_link"/><child link="${prefix}_calf_link"/>
+      <origin xyz="0 0 ${-upper}"/><axis xyz="0 1 0"/>
+      <limit lower="0.10" upper="2.30" effort="36" velocity="4.0"/>
+      <dynamics damping="0.23" friction="0.04"/>
+    </joint>
+    <gazebo reference="${prefix}_calf_link"><mu1>1.1</mu1><mu2>1.1</mu2><kp>100000</kp><kd>10</kd><material>Gazebo/DarkGrey</material></gazebo>
+    <gazebo reference="${prefix}_hip_link"><material>Gazebo/Orange</material></gazebo>
+    <gazebo reference="${prefix}_thigh_link"><material>Gazebo/Grey</material></gazebo>
+  </xacro:macro>
+  <xacro:leg prefix="fl" x="${hip_x}" side="1"/>
+  <xacro:leg prefix="fr" x="${hip_x}" side="-1"/>
+  <xacro:leg prefix="rl" x="${-hip_x}" side="1"/>
+  <xacro:leg prefix="rr" x="${-hip_x}" side="-1"/>
+
+  <xacro:macro name="fixed_sensor" params="name x y z sx sy sz mass">
+    <link name="${name}"><xacro:box_inertia mass="${mass}" x="${sx}" y="${sy}" z="${sz}"/>
+      <visual><geometry><box size="${sx} ${sy} ${sz}"/></geometry><material name="sensor"/></visual>
+      <collision><geometry><box size="${sx} ${sy} ${sz}"/></geometry></collision>
+    </link>
+    <joint name="${name}_joint" type="fixed"><parent link="base_link"/><child link="${name}"/><origin xyz="${x} ${y} ${z}"/></joint>
+  </xacro:macro>
+  <xacro:fixed_sensor name="lidar_link" x="0.03" y="0" z="0.14" sx="0.075" sy="0.075" sz="0.065" mass="0.25"/>
+  <xacro:fixed_sensor name="imu_link" x="0" y="0" z="0.025" sx="0.02" sy="0.02" sz="0.015" mass="0.02"/>
+  <xacro:fixed_sensor name="camera_link" x="0.26" y="0" z="0.055" sx="0.07" sy="0.11" sz="0.045" mass="0.13"/>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed"><parent link="camera_link"/><child link="camera_optical_frame"/><origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/></joint>
+  <xacro:fixed_sensor name="survey_sensor_link" x="-0.14" y="0" z="0.115" sx="0.09" sy="0.065" sz="0.055" mass="0.20"/>
+  <gazebo reference="lidar_link">
+    <sensor name="survey_lidar" type="gpu_lidar">
+      <topic>/radscout/gz/scan</topic><gz_frame_id>lidar_link</gz_frame_id><update_rate>10</update_rate><always_on>true</always_on><visualize>false</visualize>
+      <lidar><scan><horizontal><samples>360</samples><resolution>1</resolution><min_angle>-3.14159265</min_angle><max_angle>3.14159265</max_angle></horizontal></scan><range><min>0.10</min><max>8.0</max><resolution>0.01</resolution></range></lidar>
+    </sensor>
+  </gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="body_imu" type="imu"><topic>/radscout/gz/imu</topic><gz_frame_id>imu_link</gz_frame_id><update_rate>50</update_rate><always_on>true</always_on></sensor>
+  </gazebo>
+  <xacro:if value="$(arg camera_enabled)">
+    <gazebo reference="camera_link">
+      <sensor name="front_camera" type="camera"><topic>/radscout/gz/image</topic><gz_frame_id>camera_optical_frame</gz_frame_id><update_rate>5</update_rate><always_on>true</always_on>
+        <camera><horizontal_fov>1.10</horizontal_fov><image><width>320</width><height>240</height><format>R8G8B8</format></image><clip><near>0.08</near><far>10</far></clip></camera>
+      </sensor>
+    </gazebo>
+  </xacro:if>
+  <gazebo>
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>odom</odom_frame><robot_base_frame>base_link</robot_base_frame><odom_publish_frequency>30</odom_publish_frequency><odom_topic>/radscout/gz/odometry</odom_topic><dimensions>3</dimensions>
+    </plugin>
+    <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controller_config)</parameters>
+      <position_proportional_gain>0.09</position_proportional_gain>
+    </plugin>
+  </gazebo>
+  <xacro:macro name="controlled_joint" params="name low high initial">
+    <joint name="${name}">
+      <command_interface name="position"><param name="min">${low}</param><param name="max">${high}</param></command_interface>
+      <state_interface name="position"><param name="initial_value">${initial}</param></state_interface>
+      <state_interface name="velocity"/><state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+  <xacro:macro name="control_leg" params="prefix side">
+    <xacro:controlled_joint name="${prefix}_hip_joint" low="-0.60" high="0.60" initial="${side*0.145}"/>
+    <xacro:controlled_joint name="${prefix}_thigh_joint" low="-1.40" high="0.90" initial="-0.53"/>
+    <xacro:controlled_joint name="${prefix}_knee_joint" low="0.10" high="2.30" initial="1.06"/>
+  </xacro:macro>
+  <ros2_control name="RadScoutGazeboSystem" type="system">
+    <hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>
+    <xacro:control_leg prefix="fl" side="1"/>
+    <xacro:control_leg prefix="fr" side="-1"/>
+    <xacro:control_leg prefix="rl" side="1"/>
+    <xacro:control_leg prefix="rr" side="-1"/>
+  </ros2_control>
+</robot>

@@ -1,0 +1,38 @@
+radscout_gait:
+  ros__parameters:
+    use_sim_time: true
+    max_linear: 0.10  # m/s, requested body velocity, not guaranteed actual speed
+    max_yaw: 0.18     # rad/s
+    cycle_period: 1.8
+    duty_factor: 0.80
+    step_height: 0.048
+    command_timeout: 0.35
+    joint_slew: 1.65
+radscout_supervisor:
+  ros__parameters:
+    use_sim_time: true
+    max_linear: 0.10
+    max_yaw: 0.18
+    command_timeout: 0.5
+    sensor_timeout: 1.0
+    tilt_limit_rad: 0.42
+    stop_distance: 0.55
+    turn_clearance: 0.38
+radscout_radiation:
+  ros__parameters:
+    use_sim_time: true
+    sample_hz: 2.0
+    marker_cell_m: 0.20
+    seed: 42
+radscout_mission:
+  ros__parameters:
+    use_sim_time: true
+    # Absolute odom-frame coordinates in metres; original mock world only.
+    waypoints_xy: [1.1, 0.0, 1.7, -0.9, 0.0, -1.5]
+    arrival_radius: 0.24
+    cruise_speed: 0.075
+    yaw_limit: 0.15
+    sample_duration: 3.0
+    survey_index_limit: 85.0
+    leg_timeout: 120.0
+    stagnation_timeout: 25.0
