@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added a separate Jazzy/Harmonic compile-and-passive-integration CI gate with diagnostic artifacts, image-independent headless smoke script, continuous telemetry/TF checks, and SDFormat import validation.
 - Adopted the MIT License and aligned all ROS package metadata.
 - Updated CI to retrieve the immutable triggering commit via the GitHub archive API, independent of Git object format; use system Python consistently for offline tests.
 

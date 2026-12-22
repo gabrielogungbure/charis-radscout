@@ -2,6 +2,8 @@
 
 [![Offline tests](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml)
 
+[![ROS 2 / Gazebo integration](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/ros-integration.yml/badge.svg?branch=main)](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/ros-integration.yml)
+
 **Simulation-first quadruped robotics software for Physical AI research and remote inspection in nuclear-inspired industrial environments.**
 
 A modular ROS 2 Jazzy / Gazebo Harmonic reference stack for an original 12-actuator quadruped in a fictional industrial inspection hall. The focus is reproducible control, sensor interfaces, supervised missions, and synthetic spatial survey data. 
@@ -58,7 +60,9 @@ colcon build --symlink-install --executor sequential
 ./scripts/run_simulation.sh
 ```
 
-This starts Gazebo, spawns the original model, activates the simulated joint controllers, and launches the research nodes. Motion is initially disabled; the standing posture controller still holds or converges toward nominal joint angles. Inspect the robot in Gazebo and wait for it to stand. If it falls, clips the ground or jitters, stop the launch and report the symptom. Do not enable the gait before a stable standing pose is observed.
+The separate automated integration workflow builds and expands the model on Ubuntu 24.04 and runs a passive, headless simulator acceptance probe. To repeat the automated check locally, stop any existing simulator and run `./scripts/run_integration_test.sh` after building. It writes logs to `log/radscout-integration/`, never enables locomotion, and exits nonzero if the checks fail.
+
+The simulation launch starts Gazebo, spawns the original model, activates the simulated joint controllers, and launches the research nodes. Motion is initially disabled; the standing posture controller still holds or converges toward nominal joint angles. Inspect the robot in Gazebo and wait for it to stand. If it falls, clips the ground or jitters, stop the launch and report the symptom. Do not enable the gait before a stable standing pose is observed.
 
 In a second terminal (repository root):
 
@@ -176,7 +180,7 @@ No physical robot, vendor SDK, real nuclear site map or network connection is pr
 
 ## Verification status
 
-Run `./scripts/run_offline_tests.sh` for the 26 deterministic tests (Python 3 and PyYAML). All passed in the development environment and in the [GitHub Actions offline workflow](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml) on Ubuntu 24.04. Python compilation, XML/YAML parsing and shell syntax checks also passed. The workflow uses the exact triggering commit's archive, avoiding the original checkout failure. The status badge reflects the latest push workflow on `main`; historical failed runs remain visible. Actual ROS 2 colcon build, Xacro expansion, Gazebo import, sensor frame behaviour, controller activation, standing stability, dynamic locomotion and survey success remain to be tested on the target Ubuntu machine. See [validation plan](docs/VALIDATION.md).
+Run `./scripts/run_offline_tests.sh` for the 26 deterministic tests (Python 3 and PyYAML). All passed in the development environment and in the [GitHub Actions offline workflow](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml) on Ubuntu 24.04. Python compilation, XML/YAML parsing and shell syntax checks also passed. The workflow uses the exact triggering commit's archive, avoiding the original checkout failure. The status badge reflects the latest push workflow on `main`; historical failed runs remain visible. Track automated ROS 2 colcon build, Xacro expansion, Gazebo import, live sensor/TF checks and controller activation in the [integration workflow](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/ros-integration.yml). The badge represents that passive gate only. Standing stability, dynamic locomotion and survey success still require supervised acceptance on the target Ubuntu machine. See [validation plan](docs/VALIDATION.md).
 
 ## Licence
 

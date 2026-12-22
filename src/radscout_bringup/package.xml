@@ -26,5 +26,7 @@
   <depend>radscout_mission</depend>
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

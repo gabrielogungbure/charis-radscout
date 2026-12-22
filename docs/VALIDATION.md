@@ -4,6 +4,19 @@
 
 26 offline unittest cases for geometry/IK/FK, finite and rate-bounded gait targets, nominal support phase, stop converging to stance, sensor and command watchdogs, command separation, tilt/clock stop latching, laser clearance, survey-dwell-return state transitions using injected poses, timeout/abort paths, synthetic field and grid, controller joint order and XML/YAML structure. Python byte-compilation and shell syntax checks. No ROS Jazzy/Gazebo installed in this environment.
 
+## Automated ROS/Gazebo integration gate
+
+The separate [ROS 2 Jazzy and Gazebo integration workflow](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/ros-integration.yml) builds the eight packages in the official ROS Jazzy Ubuntu Noble image on a GitHub Ubuntu 24.04 runner, expands and imports both camera variants and launches the mock hall using Mesa software rendering. It checks controller activation, live sensor data, TF, fresh simulated telemetry and zero safe velocity while disabled for three simulated seconds. Build, launch and probe logs are retained as workflow artifacts for 14 days. A failure is reported as a failed workflow, not skipped or suppressed.
+
+Run the same no-locomotion integration probe locally after building, with the simulator stopped and an unused local ROS domain:
+
+```bash
+./scripts/validate_description.sh
+./scripts/run_integration_test.sh
+```
+
+This headless trial does not replace GUI observation or G06–G13 acceptance. Consult `log/radscout-integration/` for diagnostics. If headless EGL rendering fails locally, use the documented Gazebo GUI and manual passive smoke test; do not bypass missing sensors.
+
 ## Must be verified on Ubuntu 24.04 before claiming integration success
 
 | ID | Test | Acceptance criterion | Status |
