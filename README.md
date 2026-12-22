@@ -2,7 +2,7 @@
 
 **Simulation-first quadruped robotics software for research into Physical AI and remote inspection.**
 
-A modular ROS 2 Jazzy / Gazebo Harmonic reference stack for an original 12-actuator quadruped in a fictional industrial inspection hall. The focus is reproducible control, sensor interfaces, supervised missions, and synthetic spatial survey data — not a browser animation.
+A modular ROS 2 Jazzy / Gazebo Harmonic reference stack for an original 12-actuator quadruped in a fictional industrial inspection hall. The focus is reproducible control, sensor interfaces, supervised missions, and synthetic spatial survey data. 
 
 > **Status:** Initial integration candidate. Offline algorithm and configuration tests pass. ROS 2/Gazebo runtime, dynamic walking, actual ROS launch, sensor rendering, and full survey completion have not yet been tested on Ubuntu 24.04. Do not describe this release as a validated walking robot or deployment-ready system.
 
