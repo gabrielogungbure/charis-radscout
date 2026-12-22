@@ -1,6 +1,8 @@
 # Charis RadScout v0.1.0
 
-**Simulation-first quadruped robotics software for research into Physical AI and remote inspection.**
+[![Offline tests](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml)
+
+**Simulation-first quadruped robotics software for Physical AI research and remote inspection in nuclear-inspired industrial environments.**
 
 A modular ROS 2 Jazzy / Gazebo Harmonic reference stack for an original 12-actuator quadruped in a fictional industrial inspection hall. The focus is reproducible control, sensor interfaces, supervised missions, and synthetic spatial survey data. 
 
@@ -174,7 +176,7 @@ No physical robot, vendor SDK, real nuclear site map or network connection is pr
 
 ## Verification status
 
-Run `./scripts/run_offline_tests.sh` for the 26 deterministic tests (Python 3 and PyYAML). All passed in the development environment. Python compilation, XML/YAML parsing and shell syntax checks also passed. Actual ROS 2 colcon build, Xacro expansion, Gazebo import, sensor frame behaviour, controller activation, standing stability, dynamic locomotion and survey success remain to be tested on the target Ubuntu machine. See [validation plan](docs/VALIDATION.md).
+Run `./scripts/run_offline_tests.sh` for the 26 deterministic tests (Python 3 and PyYAML). All passed in the development environment and in the [GitHub Actions offline workflow](https://github.com/gabrielogungbure/charis-radscout/actions/workflows/offline-tests.yml) on Ubuntu 24.04. Python compilation, XML/YAML parsing and shell syntax checks also passed. The workflow uses the exact triggering commit's archive, avoiding the original checkout failure. The status badge reflects the latest push workflow on `main`; historical failed runs remain visible. Actual ROS 2 colcon build, Xacro expansion, Gazebo import, sensor frame behaviour, controller activation, standing stability, dynamic locomotion and survey success remain to be tested on the target Ubuntu machine. See [validation plan](docs/VALIDATION.md).
 
 ## Licence
 
