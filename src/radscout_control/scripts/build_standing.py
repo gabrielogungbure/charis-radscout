@@ -14,9 +14,12 @@ HEIGHT = .435                 # 7 mm above the unflexed leg/foot swept extent
 LEGS = ("fl", "fr", "rl", "rr")
 RELEASE = "/radscout/standing/release"
 SUPPORT_STATE = "/radscout/standing/support_state"
+POSE_TOPIC = "/radscout/standing/body_odometry"
+POSE_FRAME = "radscout_sim_world"
+BODY_FRAME = "radscout_sim_body"
 
 
-def build_standing_world(baseline, converted):
+def build_standing_world(baseline, converted, pose_stream=False):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -55,6 +58,13 @@ def build_standing_world(baseline, converted):
         ET.SubElement(sensor, "always_on").text = "true"
         ET.SubElement(sensor, "update_rate").text = "50"
         ET.SubElement(ET.SubElement(sensor, "contact"), "collision").text = collision.get("name")
+    if pose_stream:
+        odom = ET.SubElement(model, "plugin", filename="gz-sim-odometry-publisher-system",
+                             name="gz::sim::systems::OdometryPublisher")
+        for key, value in (("odom_frame", POSE_FRAME), ("robot_base_frame", BODY_FRAME),
+                           ("odom_topic", POSE_TOPIC), ("dimensions", "3"),
+                           ("odom_publish_frequency", "50"), ("gaussian_noise", "0")):
+            ET.SubElement(odom, key).text = value
     return tree
 
 
@@ -77,6 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("description", "nominal", "controllers", "baseline", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument('--pose-stream', action='store_true')
     args = parser.parse_args()
     import xacro
     robot = ET.fromstring(xacro.process_file(str(args.description)).toxml())
@@ -87,7 +98,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout))
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

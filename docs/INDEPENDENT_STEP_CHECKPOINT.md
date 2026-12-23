@@ -28,7 +28,7 @@ Close previous simulator instances and extract a fresh revision.
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
 source install/setup.bash
-ros2 launch radscout_control standing.launch.py
+ros2 launch radscout_control standing.launch.py pose_stream:=true
 ```
 
 In a second terminal in the same workspace:
@@ -61,7 +61,7 @@ new apt packages are needed. The headless test is `bash scripts/check_step.sh`.
   advance; estimate at least 10 mm forward placement for every foot.
 - Require final measured body advance 15–65 mm, lateral drift <= 35 mm,
   final attitude <= 0.12 rad, nominal joint error <= 0.08 rad and a
-  subsequent ten-simulated-second stationary observation with contacts, at least five samples, pose sample gaps <= 3 s and no more than 15 mm sampled drift. One empty pose transport reply may be retried; invalid nonempty poses are rejected.
+  subsequent ten-simulated-second stationary observation with contacts, at least five samples, pose sample gaps <= 3 s and no more than 15 mm sampled drift. Pose and joint stamps must both advance with gaps <= 3 s and mutual skew <= 0.25 s. The step test now uses a dedicated 50 Hz, three-dimensional Gazebo OdometryPublisher and one-way ROS 2 bridge rather than repeated command-line pose requests. Frames, normalized quaternion, finite values, freshness and monotonic source timestamps are checked; no gap limit has been relaxed.
 - Save the full planned stages and success/failure evidence in JSON.
   On caught runtime failure, cancel an incomplete motion and request
   simulation pause; this is not a hardware stop.
@@ -75,3 +75,7 @@ continuous force verification. No dynamic balance, slip-free contact,
 actuator saturation or disturbance rejection is claimed. A one-cycle step
 does not satisfy the full v0.4 continuous one-metre walking gate. This is
 simulation research, not hardware or nuclear deployment approval.
+
+## v0.4.2 monitoring correction
+
+The prior CI run [51458545310](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51458545310) passed the unsupported step. The owner subsequently reported the same 32.2 mm body displacement, 0.5 mm lateral drift and nominal joint return, but a 5.952 s pose sampling gap at 10.06 s caused a local failure. The final reported body pose was within the stability bounds; this is an evidence coverage failure, not proof of a fall or of continuous stability. Preserve the original failure and repeat the full test using the new stream. The original standing launch remains unchanged unless pose_stream is explicitly enabled.

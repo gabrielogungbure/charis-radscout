@@ -18,17 +18,23 @@ def configure(context):
     gui = LaunchConfiguration("gui").perform(context).lower()
     if gui not in ("true", "false"):
         raise ValueError("gui must be true or false")
+    pose_stream = LaunchConfiguration("pose_stream").perform(context).lower()
+    if pose_stream not in ("true", "false"):
+        raise ValueError("pose_stream must be true or false")
     desc = Path(get_package_share_directory("radscout_description"))
     control = Path(get_package_share_directory("radscout_control"))
     gazebo = Path(get_package_share_directory("radscout_gazebo"))
     generator = Path(get_package_prefix("radscout_control")) / "lib/radscout_control/build_standing.py"
     tmp = Path(tempfile.mkdtemp(prefix="radscout_standing_"))
     try:
-        subprocess.run([str(generator), "--description", str(desc / "urdf/radscout.urdf.xacro"),
+        command = [str(generator), "--description", str(desc / "urdf/radscout.urdf.xacro"),
                         "--nominal", str(desc / "config/nominal_pose.json"),
                         "--controllers", str(control / "config/fixture_controllers.yaml"),
                         "--baseline", str(gazebo / "worlds/baseline.sdf"),
-                        "--output", str(tmp)], check=True, timeout=90)
+                        "--output", str(tmp)]
+        if pose_stream == "true":
+            command.append("--pose-stream")
+        subprocess.run(command, check=True, timeout=90)
         description = (tmp / "standing.urdf").read_text()
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -48,8 +54,11 @@ def configure(context):
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher",
                output="screen", parameters=[{"robot_description": description, "use_sim_time": True}],
                remappings=[("joint_states", "/joint_state_broadcaster/joint_states")])
+    bridge_arguments = ["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
+    if pose_stream == "true":
+        bridge_arguments.append("/radscout/standing/body_odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry")
     bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", output="screen",
-                  arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"])
+                  arguments=bridge_arguments)
     spawner = Node(package="controller_manager", executable="spawner", output="screen",
                    arguments=["joint_state_broadcaster", "fixture_trajectory", "-c",
                               "/controller_manager", "--controller-manager-timeout", "90",
@@ -76,5 +85,6 @@ def configure(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Start graphical supported-standing experiment"),
+        DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
         OpaqueFunction(function=configure),
     ])

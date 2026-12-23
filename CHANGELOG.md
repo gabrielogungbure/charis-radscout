@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.4.2 pose monitoring correction
+
+- The local single-step motion matched CI but the final stability test rejected a 5.952-second sampling gap.
+- Added an opt-in Gazebo 3D body odometry publisher, persistent ROS 2 subscriber, source-timestamp pose/joint checks, and bounded hold recording.
+- Retained all original motion and stability bounds; verify timestamp gaps, measurement freshness and frame identity.
+
 ## Unreleased — v0.4.2 unsupported single-cycle step
 
 - Recorded owner-reported supported crawl acceptance.

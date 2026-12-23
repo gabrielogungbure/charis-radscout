@@ -30,7 +30,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL ros2 launch radscout_control standing.launch.py gui:=false >"$OUT/launch.log" 2>&1 &
+setsid stdbuf -oL -eL ros2 launch radscout_control standing.launch.py gui:=false pose_stream:=true >"$OUT/launch.log" 2>&1 &
 PID=$!
 timeout 480s ros2 run radscout_control check_step.py --report-dir "$OUT" | tee "$OUT/acceptance.log"
 grep -Fq 'PASS: RadScout unsupported single-cycle step.' "$OUT/acceptance.log"

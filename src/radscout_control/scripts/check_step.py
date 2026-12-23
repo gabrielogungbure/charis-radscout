@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 
@@ -18,25 +19,63 @@ from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTolerance
 from trajectory_msgs.msg import JointTrajectoryPoint
 import rclpy
+from rclpy.node import Node
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import qos_profile_sensor_data
+from nav_msgs.msg import Odometry
 import xacro
 
-from build_standing import WORLD, RELEASE, resolve_contact_topics
-from check_standing import supported_pose, monitor, verify_feet, contact_now
-from build_fixture import parse_model_pose
+from build_standing import WORLD, RELEASE, HEIGHT, POSE_TOPIC, POSE_FRAME, BODY_FRAME, resolve_contact_topics
+from check_standing import verify_feet, contact_now
+from pose_stream import PoseBuffer, HoldRecorder
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
-from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point, read_pose_retry
+from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point
 
 
-def query_pose():
-    return subprocess.run(["gz","model","-m","radscout","--pose"],check=True,capture_output=True,text=True,timeout=10).stdout
+class PoseSubscriber(Node):
+    """Independent executor keeps pose subscription alive during contact checks."""
+    def __init__(self):
+        super().__init__("radscout_step_pose_monitor")
+        self.buffer=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        self.sub=self.create_subscription(Odometry,POSE_TOPIC,self.on_pose,qos_profile_sensor_data)
+
+    def on_pose(self,msg):
+        h=msg.header
+        p=msg.pose.pose.position
+        q=msg.pose.pose.orientation
+        self.buffer.ingest(h.stamp.sec*10**9+h.stamp.nanosec,h.frame_id,msg.child_frame_id,
+                           (p.x,p.y,p.z),(q.x,q.y,q.z,q.w))
 
 
-def guard():
-    xyz,rpy=read_pose_retry(query_pose,lambda output:parse_model_pose(output,WORLD))
-    if not .27 <= xyz[2] <= .44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>.23:
+def guard(stream,previous=-1):
+    sample=stream.fresh(previous)
+    xyz,rpy=sample.xyz,sample.rpy
+    if not .27<=xyz[2]<=.44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>.23:
         raise RuntimeError(f"Unsupported body outside motion guard: {xyz}, {rpy}")
-    return xyz,rpy
+    return sample
+
+
+def supported_pose(stream):
+    sample=stream.fresh(timeout=10.)
+    if max(abs(a-b) for a,b in zip(sample.xyz,(0.,0.,HEIGHT)))>.015 or max(map(abs,sample.rpy))>.03:
+        raise RuntimeError(f"Support precondition failed: {sample.xyz}, {sample.rpy}")
+    return sample
+
+
+def settle(node,stream,nominal):
+    begin=stream.fresh().stamp_ns
+    last=begin
+    _,joint_stamp=node.fresh_state()
+    deadline=time.monotonic()+35
+    while (last-begin)/1e9<2.:
+        if time.monotonic()>deadline:
+            raise RuntimeError("Unsupported settling deadline")
+        sample=guard(stream,last)
+        q,joint_stamp=node.fresh_state(joint_stamp)
+        if max(abs(q[n]-nominal[n]) for n in JOINTS)>.25:
+            raise RuntimeError("Unsupported settling joint error")
+        last=sample.stamp_ns
 
 
 def ground_contacts(legs):
@@ -48,7 +87,7 @@ def ground_contacts(legs):
         raise RuntimeError(f"Missing required foot-floor contact evidence: {dict(zip(legs,ok))}")
 
 
-def run_stage(node,stage,body_samples):
+def run_stage(node,stream,stage,body_samples):
     goal=FollowJointTrajectory.Goal()
     goal.trajectory.joint_names=list(JOINTS)
     for t,q in stage.points:
@@ -74,18 +113,18 @@ def run_stage(node,stage,body_samples):
     result=handle.get_result_async()
     deadline=time.monotonic()+45
     try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pending=pool.submit(guard)
-            while not result.done():
-                rclpy.spin_once(node,timeout_sec=.1)
-                if pending.done():
-                    xyz,rpy=pending.result()
-                    body_samples.append({"stage":stage.label,"xyz":xyz,"rpy":rpy})
-                    pending=pool.submit(guard)
-                if time.monotonic()>deadline or (errors and max(errors)>.18):
-                    raise RuntimeError(f"{stage.label}: timeout or excessive feedback error")
-            xyz,rpy=pending.result()
-            body_samples.append({"stage":stage.label,"xyz":xyz,"rpy":rpy})
+        previous=-1
+        while not result.done():
+            rclpy.spin_once(node,timeout_sec=.1)
+            sample=guard(stream)
+            if sample.stamp_ns>previous:
+                body_samples.append({"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,
+                                     "xyz":sample.xyz,"rpy":sample.rpy})
+                previous=sample.stamp_ns
+            if time.monotonic()>deadline or (errors and max(errors)>.18):
+                raise RuntimeError(f"{stage.label}: timeout or excessive feedback error")
+        sample=guard(stream)
+        body_samples.append({"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy})
         r=result.result()
         if r.status!=GoalStatus.STATUS_SUCCEEDED or r.result.error_code!=0:
             raise RuntimeError(f"{stage.label}: action failure {r.status}/{r.result.error_code}: {r.result.error_string}")
@@ -101,12 +140,15 @@ def run_stage(node,stage,body_samples):
         raise
 
 
-def observation(node,g,m):
+def observation(node,stream,g,m):
     # Independent Gazebo body pose + fresh measured joint positions; foot and
     # COM coordinates are reconstructed rather than independently measured.
-    xyz,rpy=guard()
     _,stamp=node.fresh_state()
-    q,_=node.fresh_state(stamp)
+    q,joint_stamp=node.fresh_state(stamp)
+    sample=guard(stream)
+    if abs(sample.stamp_ns-joint_stamp)/1e9>.25:
+        raise RuntimeError('Body pose and joint state stamps differ by more than 0.25 s')
+    xyz,rpy=sample.xyz,sample.rpy
     feet={l:world_point(g[l].forward([q[n] for n in g[l].names]),xyz,rpy) for l in LEGS}
     com=world_point(com_body(g,m,q),xyz,rpy)
     return xyz,rpy,feet,com,q
@@ -147,30 +189,37 @@ def main():
     (out/"plan.json").write_text(json.dumps([s.__dict__ for s in stages],indent=2)+"\n")
     print(f"PASS: validated {len(stages)} weight-transfer/step stages; minimum planned COM margin={planned_margin*1000:.1f} mm.",flush=True)
     rclpy.init()
-    node=FixtureCheck(pose_guard=supported_pose)
+    pose_node=PoseSubscriber()
+    executor=SingleThreadedExecutor()
+    executor.add_node(pose_node)
+    worker=threading.Thread(target=executor.spin,daemon=True)
+    worker.start()
+    stream=pose_node.buffer
+    node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
     records=[]
     body_samples=[]
     hold_samples=[]
     try:
         node.verify_controllers()
-        supported_pose()
+        supported_pose(stream)
+        print('PASS: timestamped 3D simulator body pose stream; supported height verified.',flush=True)
         node.move(nominal,"supported nominal pose")
         info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
         if "gz.msgs.Empty" not in info:
             raise RuntimeError("Support release interface unavailable")
         subprocess.run(["gz","topic","-t",RELEASE,"-m","gz.msgs.Empty","-p"," "],check=True,timeout=10)
         released=True
-        monitor(node,nominal,2.)
+        settle(node,stream,nominal)
         verify_feet()
-        start_xyz,start_rpy,start_feet,_,_=observation(node,g,m)
+        start_xyz,start_rpy,start_feet,_,_=observation(node,stream,g,m)
         if not .34<=start_xyz[2]<=.38 or max(map(abs,start_rpy))>.05:
             raise RuntimeError(f"Standing start not nominal: {start_xyz}, {start_rpy}")
         if not node.action.wait_for_server(timeout_sec=20):
             raise RuntimeError("Trajectory controller unavailable")
         for stage in stages:
-            error=run_stage(node,stage,body_samples)
-            xyz,rpy,feet,com,q=observation(node,g,m)
+            error=run_stage(node,stream,stage,body_samples)
+            xyz,rpy,feet,com,q=observation(node,stream,g,m)
             record={"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,"max_tracking_error_rad":error}
             records.append(record)
             if math.dist((xyz[0]-start_xyz[0],xyz[1]-start_xyz[1]),stage.body[:2])>.065:
@@ -193,7 +242,7 @@ def main():
                     print(f"{stage.label}: estimated advance={advance*1000:.1f} mm; four foot contacts observed.",flush=True)
                     if advance<.010:
                         raise RuntimeError(f"{stage.label}: insufficient forward foot placement")
-        final_xyz,final_rpy,final_feet,_,final_joints=observation(node,g,m)
+        final_xyz,final_rpy,final_feet,_,final_joints=observation(node,stream,g,m)
         advance=final_xyz[0]-start_xyz[0]
         lateral=abs(final_xyz[1]-start_xyz[1])
         foot_advances={l:final_feet[l][0]-start_feet[l][0] for l in LEGS}
@@ -202,30 +251,32 @@ def main():
             raise RuntimeError(f"Final pose/displacement outside bounds: advance={advance:.4f}, lateral={lateral:.4f}, feet={foot_advances}, error={endpoint:.4f}, rpy={final_rpy}")
         print(f"PASS: final body displacement={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; joint return={endpoint:.4f} rad.",flush=True)
         # Confirm the unanchored robot is again stationary and stable.
-        _,start_stamp=node.fresh_state()
-        last_stamp=start_stamp
+        _,start_joint_stamp=node.fresh_state()
+        start_pose=guard(stream)
+        hold=HoldRecorder(start_pose,start_joint_stamp,final_xyz)
+        hold_samples=hold.samples
         hold_deadline=time.monotonic()+90
-        while (last_stamp-start_stamp)/1e9<10:
+        elapsed=0.
+        while elapsed<10.:
             if time.monotonic()>hold_deadline:
                 raise RuntimeError("Post-step hold deadline exceeded")
-            rested_xyz,rested_rpy=guard()
-            q,stamp=node.fresh_state(last_stamp)
-            elapsed=(stamp-start_stamp)/1e9
-            gap=(stamp-last_stamp)/1e9
-            last_stamp=stamp
-            hold_samples.append({"sim_s":elapsed,"xyz":rested_xyz,"rpy":rested_rpy,"gap_s":gap})
-            if (not .30<=rested_xyz[2]<=.40 or math.dist(rested_xyz,final_xyz)>.015 or
-                max(map(abs,rested_rpy))>.12 or max(abs(q[n]-nominal[n]) for n in JOINTS)>.12 or gap>3.):
-                raise RuntimeError(f"Post-step stationary hold failed: {hold_samples[-1]}")
-        if len(hold_samples)<5:
-            raise RuntimeError("Inadequate stationary hold sampling")
-        print(f"PASS: post-step hold: {len(hold_samples)} observations over {hold_samples[-1]['sim_s']:.2f} simulated seconds.",flush=True)
+            # Joint and pose streams advance independently. Compare their source
+            # simulation timestamps, not the wall time of blocking CLI calls.
+            q,joint_stamp=node.fresh_state(hold.last_joint)
+            sample=guard(stream,hold.last)
+            error=max(abs(q[n]-nominal[n]) for n in JOINTS)
+            elapsed=hold.record(sample,joint_stamp,error)
+            time.sleep(.05)
+        hold_summary=hold.summary()
+        print(f"PASS: post-step hold: {hold_summary['observations']} observations over "
+              f"{hold_summary['duration_s']:.2f} simulated seconds; maximum pose gap="
+              f"{hold_summary['max_pose_gap_s']:.3f} s.",flush=True)
         verify_feet()
         summary={"status":"pass","body_advance_m":advance,"lateral_drift_m":lateral,
                  "estimated_foot_advances_m":foot_advances,"nominal_return_error_rad":endpoint,
                  "min_planned_com_margin_m":planned_margin,
                  "max_sampled_roll_pitch_rad":max(max(abs(s["rpy"][0]),abs(s["rpy"][1])) for s in body_samples),
-                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples}
+                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"hold_summary":hold_summary}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         print(f"METRICS: body advance={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; "
             f"sampled max roll/pitch={summary['max_sampled_roll_pitch_rad']:.4f} rad; nominal joint return={endpoint:.4f} rad.",flush=True)
@@ -243,6 +294,9 @@ def main():
         return 1
     finally:
         node.destroy_node()
+        executor.shutdown(timeout_sec=5.)
+        worker.join(timeout=5.)
+        pose_node.destroy_node()
         rclpy.shutdown()
 
 
