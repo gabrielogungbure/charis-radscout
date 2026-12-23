@@ -6,7 +6,7 @@ import tempfile
 from ament_index_python.packages import get_package_share_directory, get_package_prefix
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument, EmitEvent, ExecuteProcess, LogError, LogInfo,
+    DeclareLaunchArgument, EmitEvent, ExecuteProcess, LogInfo,
     OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable,
 )
 from launch.event_handlers import OnProcessExit, OnShutdown
@@ -44,7 +44,7 @@ def configure(context):
     def spawn_exit(event, _context):
         if event.returncode != 0:
             return [
-                LogError(msg="Paused import failed; stopping the launch. Inspect the terminal output."),
+                LogInfo(msg="ERROR: paused import failed; stopping the launch. Inspect the terminal output."),
                 EmitEvent(event=Shutdown(reason="RadScout import failed")),
             ]
         return [LogInfo(msg="Import accepted. Keep physics paused; no actuators or controller yet.")]
