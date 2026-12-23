@@ -1,14 +1,16 @@
+# ROS workspace and Python generated files
 build/
 install/
 log/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.venv/
+
+# Local simulation recordings and credentials
 *.bag
 *.db3
 *.mcap
-*.csv
-*.jsonl
 .env
 .env.*
 *.key

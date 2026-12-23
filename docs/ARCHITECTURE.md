@@ -1,55 +1,54 @@
-# Charis RadScout architecture
+# Proposed system architecture
 
-## Data and control flow
+**Status: design only.** There are no implemented ROS packages on the foundation branch. Names, interfaces and component boundaries below are proposals to validate incrementally.
 
-```text
-Gazebo Harmonic world
-    ├─ simulated joint interfaces ─── gz_ros2_control ─── /joint_states
-    │                                   ▲
-    │                          /position_controller/commands
-    │                                   │
-    │                     analytic IK + crawl gait (50 Hz)
-    │                                   ▲
-    │                          /radscout/cmd_vel_safe
-    │                                   │
-    │                           simulation supervisor
-    │                      ┌────────────┴────────────┐
-    │                 manual Twist             mission Twist
-    │                                           ▲
-    └─ clock / LiDAR / IMU / pose / RGB ─ bridge ─ state adapter
-                                             │    ├─ odom → base_link TF
-                                             │    ├─ normalised sensors
-                                             │    └─ synthetic survey field
-                                             │              │
-                                             └─ waypoint survey state machine
-                                                       │
-                                             CSV / JSONL / RViz markers
+## Logical architecture
+
+```mermaid
+flowchart TD
+    O[Human operator] --> M[Mission and decision layer]
+    M --> S[Simulation motion supervisor]
+    S --> C[Locomotion and joint control]
+    C --> G[Gazebo physics and robot model]
+    G --> P[Sensor and state interfaces]
+    P --> S
+    P --> C
+    P --> N[Mapping and navigation]
+    N --> M
+    P --> R[Synthetic survey and data logging]
+    R --> M
+    A[Future Physical AI] --> M
 ```
 
-Only incoming sensor/clock Gazebo Transport bridges. Joint commands are sent via the embedded simulated controller manager. There is no adapter for physical robot control. The supervisor is an engineering research mechanism, not a real E-stop or safety PLC.
+AI or mission outputs propose bounded goals; they do not directly command joint actuators. The simulation supervisor and controllers remain responsible for the allowed motion request. This is research-level software supervision, not a safety-rated function.
 
-### Geometry and conventions
+## Proposed ROS packages
 
-SI metres/radians; ROS REP-103-style forward x, left y, up z. Four hip origins at x ±0.205 m, y ±0.145 m. Each leg has roll about x, thigh pitch and knee pitch about y, and 0.20 m upper/lower links. Nominal foot location relative to hip is (0, ±0.05, −0.34). Mass, inertia, damping and geometry are approximate design assumptions. Joint command order FL, FR, RL, RR × hip, thigh, knee. Forward and inverse kinematic tests compare the same analytic convention; they do not prove simulator stability.
+| Package | Responsibility | Introduced |
+|---|---|---|
+| `radscout_description` | Original URDF/Xacro, link inertias and joint geometry | v0.1 |
+| `radscout_bringup` | Reproducible launch and simulation parameters | v0.2 |
+| `radscout_gazebo` | Self-contained SDF world and simulator resources | v0.2 |
+| `radscout_control` | Controller interfaces, kinematics and locomotion | v0.3–v0.4 |
+| `radscout_safety` | Simulated arbitration, timeouts and stop logic | v0.3–v0.4 |
+| `radscout_perception` | Sensor interfaces and state/frame checks | v0.5 |
+| `radscout_navigation` | Mapping, localisation and bounded navigation | v0.6 |
+| `radscout_inspection` | Synthetic survey messages, sampling and logs | v0.7 |
+| `radscout_mission` | Supervised waypoint and inspection state machine | v0.8 |
+| `radscout_ai` | Constrained experimental high-level decision policies | v0.9 |
 
-### Control and mission
+Package boundaries are intentionally prospective; splitting or merging requires a recorded decision and dependency review.
 
-- Gait: 1.8 s cycle, 0.80 duty, at most one nominal swinging leg; smooth bounded stride and lift, modest support-shift heuristic, IMU tilt adjustment. Position commands limited by joint and slew bounds. Open-loop crawl is experimental; gait stability and velocity tracking require Gazebo tuning.
-- Supervisor: disabled at startup, explicit enable, mutually exclusive manual or mission input; invalid/stale sensor or excessive tilt latches stop. Stale command becomes zero. LiDAR sector limits inhibit directions; no certified collision protection.
-- Mission: start only with mission mode enabled and fresh synthetic sensor/odom/LiDAR. Track ordered waypoints, dwell, then return towards start. Abort on loss of telemetry, threshold, limited progress or timeout. A reactive detour is not complete obstacle avoidance.
-- Odometry: Gazebo model ground truth, not wheel/leg odometry, SLAM or real state estimation. The adapter publishes consistent odom/base_link and sensor frames based on model definitions; test imported sensor frame orientation in Gazebo/RViz.
-- Survey: Gaussian spatial peaks with bounded pseudo-random noise, arbitrary dimensionless index. Sample positions are calculated from the simulated sensor mount and odometry; grid mean is an illustrative colour overlay. No isotope, attenuation, shielding, dose or exposure calculations.
+## Interface conventions
 
-## Future abstraction points
+- Use standard ROS messages where suitable; document every custom message.
+- Default robot namespace is `/radscout`; interface names are remappable.
+- SI units; explicit timestamps; document simulation time and coordinate frame semantics.
+- Proposed frame hierarchy: `map → odom → base_link → sensor/leg frames`. Introduce only frames supported by each milestone; do not fabricate localisation.
+- Robot commands must be explicitly enabled, bounded and timed out. No hardware transport will be added to this simulation workspace.
+- Synthetic survey index is dimensionless and never presented as measured dose.
+- Separate deterministic algorithms from ROS node wrappers so unit tests run without the full simulator.
 
-Implement a contact-aware locomotion/state estimator and hardware abstraction, then calibrated sensor processing, proper Nav2 integration with a gait-aware controller, independent mission validation, and learned Physical AI modules only after reproducible simulation benchmarks. Compare modern Gazebo with Isaac Sim or other platforms using the same ROS interfaces later. No real nuclear operational procedures are encoded.
+## Dependencies and trade-offs
 
-## Reference documentation
-
-- [ROS 2 Jazzy Ubuntu installation](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)
-- [Gazebo Harmonic ROS compatibility](https://gazebosim.org/docs/harmonic/ros_installation/)
-- [Gazebo sensors](https://gazebosim.org/docs/harmonic/sensors/)
-- [ROS/Gazebo integration](https://gazebosim.org/docs/harmonic/ros2_integration/)
-- [Jazzy gz_ros2_control](https://control.ros.org/jazzy/doc/gz_ros2_control/doc/index.html)
-- [Jazzy position controllers](https://control.ros.org/jazzy/doc/ros2_controllers/position_controllers/doc/userdoc.html)
-- [Gazebo Sim 8 OdometryPublisher](https://gazebosim.org/api/sim/8/classgz_1_1sim_1_1systems_1_1OdometryPublisher.html)
+Use the supported ROS/Gazebo pairing, vendor packages and standard ros2_control interfaces. Add dependencies only when the milestone needs them. The lightweight mock world comes before complex terrain, high-resolution sensors or learned policies. Record major decisions in [decisions](decisions/0001-simulation-platform.md).

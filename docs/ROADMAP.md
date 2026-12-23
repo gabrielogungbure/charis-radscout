@@ -1,8 +1,21 @@
-# Development roadmap
+# Development roadmap and acceptance gates
 
-1. **v0.1.0 integration candidate (this commit):** original 12-joint model, light training hall, simulated control/sensors, supervisory and experimental mission stack. Finish target-machine acceptance tests before claiming successful walking.
-2. **v0.2 locomotion:** fix model/import/controller issues, use foot contact feedback, tune standing and slow crawl, measure stability; implement state estimation and contact-aware impedance or torque-aware control where justified by simulation.
-3. **v0.3 navigation:** validate 2D SLAM, introduce Nav2-compatible gait command interface, recovery behaviours, terrain awareness, and repeatable test worlds.
-4. **v0.4 inspection:** structured inspection waypoint definitions, obstacle-aware sampling routes, RGB-D/thermal sensor experiments and reproducible synthetic survey benchmarks.
-5. **v0.5 Physical AI:** investigate constrained high-level mission reasoning; trained perception / adaptive policies evaluated in simulation. Never allow free-form AI to directly drive actuators.
-6. **Later:** compare alternative physics engines and real-robot interface options. Any deployment requires separate qualified controls, safety engineering, calibrated sensors and site-specific assessment.
+Each milestone starts only after its dependencies pass. The labels are planned versions, not tags or released software. The foundation is intentionally a documentation and CI baseline; no ROS runtime is assumed.
+
+| Version | Work | Exit criteria | Initial status |
+|---|---|---|---|
+| Foundation | Agree scope, architecture, Git practices, environment checklist and CI | Archive verified; required docs and foundation tests pass | In verification |
+| v0.1 | Hardware baseline, Jazzy/Harmonic setup, first ament package, original model | Versions and graphics recorded; workspace builds; Xacro expands; links/joints and limits validated; RViz model inspected | Pending |
+| v0.2 | Minimal flat world, simulator launch and model spawn | Repeatable spawn, advancing simulation clock, no fatal plugin/import errors; record CPU/RAM/real-time factor | Pending |
+| v0.3 | ros2_control, joint states and bounded position control, posture | Active controllers and valid data; three 60-s simulated standing trials without a fall | Pending |
+| v0.4 | Analytic IK, gait trajectories, slow crawl/turn and stop logic | Three 1-m forward trials without falling; turn/reverse evaluated; command timeout and simulated stop verified | Pending |
+| v0.5 | Simulated IMU, LiDAR, optional RGB, odometry and TF | Required streams advance; frame tree coherent; malformed/stale data is handled; no dependency on camera for basic locomotion | Pending |
+| v0.6 | Mapping and navigation, bounded speed and obstacle response | Repeatable mapping in mock world, goal reached within recorded tolerance, obstacle and lost-localisation cases tested | Pending |
+| v0.7 | Synthetic survey field, sample messages and logs | Timestamped synthetic samples tied to position/frame; reproducible field and CSV output; no radiation-dose claims | Pending |
+| v0.8 | Supervised mission FSM, dwell, return and abort | Three repeatable nominal missions, failure-injection and abort tests with auditable logs | Pending |
+| v0.9 | Constrained decision/research policy, evaluation framework | Compare against deterministic baseline, record failures and metrics; no direct AI-to-actuator path | Pending |
+| v1.0 | Reproducibility, performance, documentation and release | Complete acceptance matrix, fresh-install reproduction, known limitations and verified tag | Pending |
+
+Acceptance targets are initial research targets, not demonstrated capabilities or real-world safety requirements. Revise them only through a documented change with rationale and repeat the affected tests.
+
+Use the [verification plan](VERIFICATION.md) to record evidence and [development environment checklist](DEVELOPMENT_ENVIRONMENT.md) before starting v0.1.
