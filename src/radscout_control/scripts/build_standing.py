@@ -2,6 +2,7 @@
 """Generate an isolated standing world with releasable support and foot contacts."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -13,7 +14,6 @@ HEIGHT = .435                 # 7 mm above the unflexed leg/foot swept extent
 LEGS = ("fl", "fr", "rl", "rr")
 RELEASE = "/radscout/standing/release"
 SUPPORT_STATE = "/radscout/standing/support_state"
-CONTACT = "/radscout/standing/contact/"
 
 
 def build_standing_world(baseline, converted):
@@ -54,9 +54,23 @@ def build_standing_world(baseline, converted):
         sensor = ET.SubElement(link, "sensor", name=f"{leg}_foot_contact", type="contact")
         ET.SubElement(sensor, "always_on").text = "true"
         ET.SubElement(sensor, "update_rate").text = "50"
-        ET.SubElement(sensor, "topic").text = CONTACT + leg
         ET.SubElement(ET.SubElement(sensor, "contact"), "collision").text = collision.get("name")
     return tree
+
+
+
+def resolve_contact_topics(topic_list):
+    """Harmonic's Contact system advertises its own scoped sensor topics."""
+    topics = topic_list.split()
+    result = {}
+    for leg in LEGS:
+        pattern = re.compile(
+            rf"/?world/{WORLD}/model/radscout/link/{leg}_[^/]+/sensor/{leg}_foot_contact/contact")
+        matches = [name for name in topics if pattern.fullmatch(name)]
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one live contact topic for {leg}; found {matches}")
+        result[leg] = "/" + matches[0].lstrip("/")
+    return result
 
 
 def main():

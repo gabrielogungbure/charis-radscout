@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/radscout_control/scripts"))
 from build_fixture import JOINTS, parse_model_pose
-from build_standing import build_standing_world, LEGS, RELEASE, WORLD, HEIGHT, CONTACT
+from build_standing import build_standing_world, LEGS, RELEASE, WORLD, HEIGHT, resolve_contact_topics
 
 
 class StandingSourceTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class StandingSourceTests(unittest.TestCase):
             link = model.find(f"link[@name='{leg}_shank_link']")
             sensor = link.find("sensor")
             self.assertEqual(sensor.findtext("contact/collision"), leg + "_sphere")
-            self.assertEqual(sensor.findtext("topic"), CONTACT + leg)
+            self.assertEqual(sensor.get("name"), f"{leg}_foot_contact")
 
     def test_missing_foot_refuses_world_generation(self):
         converted = self.model()
@@ -68,3 +68,13 @@ class StandingSourceTests(unittest.TestCase):
         self.assertEqual(parse_model_pose(report, WORLD)[0], [0., 0., .358])
         with self.assertRaises(ValueError):
             parse_model_pose(report, "radscout_fixture")
+
+
+    def test_harmonic_scoped_contact_topic_discovery(self):
+        paths = [f"/world/{WORLD}/model/radscout/link/{leg}_shank_link/sensor/{leg}_foot_contact/contact"
+                 for leg in LEGS]
+        self.assertEqual(resolve_contact_topics("\n".join(paths)), dict(zip(LEGS, paths)))
+        with self.assertRaises(ValueError):
+            resolve_contact_topics("\n".join(paths[:-1]))
+        with self.assertRaises(ValueError):
+            resolve_contact_topics("\n".join(paths + [paths[0].replace("shank", "other")]))

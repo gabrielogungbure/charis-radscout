@@ -12,7 +12,7 @@ from ament_index_python.packages import get_package_share_directory
 import rclpy
 
 from build_fixture import JOINTS, parse_model_pose
-from build_standing import WORLD, HEIGHT, LEGS, RELEASE, CONTACT
+from build_standing import WORLD, HEIGHT, LEGS, RELEASE, resolve_contact_topics
 from check_fixture import FixtureCheck
 
 TRIAL_SECONDS = 10.0
@@ -31,7 +31,8 @@ def supported_pose():
         raise RuntimeError(f"Support precondition failed: {xyz}, {rpy}")
 
 
-def contact_now(leg):
+def contact_now(item):
+    leg, topic = item
     # Sensor is bound to one physical foot collision in the generated SDF.
     # Require the named foot and floor in its actual contact report, not just
     # the existence of a topic or an empty Contacts message.
@@ -39,7 +40,7 @@ def contact_now(leg):
     out = ""
     while time.monotonic() < end:
         try:
-            out = subprocess.run(["gz", "topic", "--echo", "--topic", CONTACT + leg, "-n", "1"],
+            out = subprocess.run(["gz", "topic", "--echo", "--topic", topic, "-n", "1"],
                                  text=True, capture_output=True, timeout=3, check=True).stdout
             if "floor_collision" in out and "ground" in out and leg + "_" in out:
                 return True
@@ -50,8 +51,11 @@ def contact_now(leg):
 
 
 def verify_feet():
+    result = subprocess.run(["gz", "topic", "-l"], check=True, capture_output=True,
+                            text=True, timeout=8)
+    topics = resolve_contact_topics(result.stdout)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = dict(zip(LEGS, pool.map(contact_now, LEGS)))
+        results = dict(zip(topics, pool.map(contact_now, topics.items())))
     if not all(results.values()):
         raise RuntimeError(f"Not all foot-floor contacts observed: {results}")
     print("PASS: observed floor contact for each of the four feet.", flush=True)
@@ -131,6 +135,10 @@ def main():
         subprocess.run(["gz", "topic", "-t", RELEASE, "-m", "gz.msgs.Empty", "-p", " "], check=True, timeout=10)
         released = True
         monitor(node, nominal, SETTLE_SECONDS)
+        xyz, rpy = pose()
+        print(f"Settled pose: xyz={xyz}; rpy={rpy}", flush=True)
+        if not .30 <= xyz[2] <= .40:
+            raise RuntimeError(f"Robot has not reached unsupported standing height: {xyz[2]:.4f}")
         verify_feet()
         monitor(node, nominal, TRIAL_SECONDS, accepted=True)
         verify_feet()
