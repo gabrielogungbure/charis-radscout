@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — v0.4.3 repeated unsupported walking
+
+- Recorded CI and local headless/GUI acceptance of v0.4.2.
+- Execute three consecutive verified quasi-static sequences without resetting or reattaching the robot, per-cycle and cumulative displacement checks, contact evidence and final stable hold.
+- Added unique headless evidence folders and existing-world/lock checks.
+- Velocity commands, dynamic balance and one-metre walking remain future work.
+
 ## Unreleased — v0.4.2 timestamp-order correction
 
 - Handle bounded late pose/clock messages without changing the monotonic accepted timestamp or refreshing stale data.

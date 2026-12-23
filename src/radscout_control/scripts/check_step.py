@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Controlled one-cycle unsupported step, on the simulation-only standing world."""
+"""Bounded one- or three-cycle unsupported step, on the simulation-only standing world."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -31,7 +31,8 @@ from check_standing import verify_feet, contact_now
 from pose_stream import PoseBuffer, HoldRecorder
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
-from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point
+from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point, STEP_M
+from walk_cycle import WALK_CYCLES, cycle_metrics, validate_walk
 
 
 class PoseSubscriber(Node):
@@ -100,7 +101,7 @@ def ground_contacts(legs):
         raise RuntimeError(f"Missing required foot-floor contact evidence: {dict(zip(legs,ok))}")
 
 
-def run_stage(node,stream,stage,body_samples):
+def run_stage(node,stream,stage,body_samples,cycle=1):
     goal=FollowJointTrajectory.Goal()
     goal.trajectory.joint_names=list(JOINTS)
     for t,q in stage.points:
@@ -131,13 +132,13 @@ def run_stage(node,stream,stage,body_samples):
             rclpy.spin_once(node,timeout_sec=.1)
             sample=guard(stream)
             if sample.stamp_ns>previous:
-                body_samples.append({"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,
+                body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,
                                      "xyz":sample.xyz,"rpy":sample.rpy})
                 previous=sample.stamp_ns
             if time.monotonic()>deadline or (errors and max(errors)>.18):
                 raise RuntimeError(f"{stage.label}: timeout or excessive feedback error")
         sample=guard(stream)
-        body_samples.append({"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy})
+        body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy})
         r=result.result()
         if r.status!=GoalStatus.STATUS_SUCCEEDED or r.result.error_code!=0:
             raise RuntimeError(f"{stage.label}: action failure {r.status}/{r.result.error_code}: {r.result.error_string}")
@@ -170,11 +171,12 @@ def observation(node,stream,g,m):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",type=Path)
+    p.add_argument("--cycles",type=int,choices=(1,WALK_CYCLES),default=1,help="Use 3 for the bounded repeated walking trial")
     args=p.parse_args()
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the isolated standing simulation environment.")
     if args.report_dir is None:
-        parent=Path("log/radscout-step")
+        parent=Path("log/radscout-step" if args.cycles==1 else "log/radscout-walk")
         parent.mkdir(parents=True,exist_ok=True)
         out=Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     else:
@@ -201,6 +203,9 @@ def main():
     planned_margin=min(s.min_support_margin for s in stages if s.min_support_margin is not None)
     (out/"plan.json").write_text(json.dumps([s.__dict__ for s in stages],indent=2)+"\n")
     print(f"PASS: validated {len(stages)} weight-transfer/step stages; minimum planned COM margin={planned_margin*1000:.1f} mm.",flush=True)
+    if args.cycles>1:
+        print(f"Walking plan: {args.cycles} consecutive cycles, {len(stages)*args.cycles} stages, {STEP_M*args.cycles*1000:.0f} mm planned forward travel; support released once.",flush=True)
+        (out/"walk_plan.json").write_text(json.dumps({"cycles":args.cycles,"stages":len(stages)*args.cycles,"planned_forward_m":STEP_M*args.cycles,"per_cycle_plan":"plan.json"},indent=2)+"\n")
     rclpy.init()
     pose_node=PoseSubscriber()
     executor=SingleThreadedExecutor()
@@ -211,6 +216,7 @@ def main():
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
     records=[]
+    cycle_records=[]
     body_samples=[]
     hold_samples=[]
     try:
@@ -233,38 +239,49 @@ def main():
             raise RuntimeError(f"Standing start not nominal: {start_xyz}, {start_rpy}")
         if not node.action.wait_for_server(timeout_sec=20):
             raise RuntimeError("Trajectory controller unavailable")
-        for stage in stages:
-            error=run_stage(node,stream,stage,body_samples)
-            xyz,rpy,feet,com,q=observation(node,stream,g,m)
-            record={"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,"max_tracking_error_rad":error}
-            records.append(record)
-            if math.dist((xyz[0]-start_xyz[0],xyz[1]-start_xyz[1]),stage.body[:2])>.065:
-                raise RuntimeError(f"{stage.label}: body failed to follow weight transfer: {xyz}")
-            if stage.kind=="lift":
-                support=[l for l in LEGS if l!=stage.swing]
-                ground_contacts(support)
-                clearance=feet[stage.swing][2]-start_feet[stage.swing][2]
-                observed_margin=margin(com,[feet[l] for l in support])
-                record["estimated_clearance_m"]=clearance
-                record["estimated_support_margin_m"]=observed_margin
-                print(f"{stage.label}: estimated clearance={clearance*1000:.1f} mm; estimated support margin={observed_margin*1000:.1f} mm; three support contacts observed.",flush=True)
-                if clearance<.020 or observed_margin<.015:
-                    raise RuntimeError(f"{stage.label}: insufficient clearance or support margin")
-            elif stage.kind in ("shift","place","finish"):
-                ground_contacts(LEGS)
-                if stage.kind=="place":
-                    advance=feet[stage.swing][0]-start_feet[stage.swing][0]
-                    record["estimated_foot_advance_m"]=advance
-                    print(f"{stage.label}: estimated advance={advance*1000:.1f} mm; four foot contacts observed.",flush=True)
-                    if advance<.010:
-                        raise RuntimeError(f"{stage.label}: insufficient forward foot placement")
-        final_xyz,final_rpy,final_feet,_,final_joints=observation(node,stream,g,m)
-        advance=final_xyz[0]-start_xyz[0]
-        lateral=abs(final_xyz[1]-start_xyz[1])
+        cycle_start_xyz,cycle_start_feet=start_xyz,start_feet
+        for cycle in range(1,args.cycles+1):
+            print(f"Cycle {cycle}/{args.cycles}: executing the 13-stage unsupported sequence.",flush=True)
+            lifts=placements=0
+            before=len(records)
+            for stage in stages:
+                error=run_stage(node,stream,stage,body_samples,cycle)
+                xyz,rpy,feet,com,q=observation(node,stream,g,m)
+                record={"cycle":cycle,"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,"max_tracking_error_rad":error}
+                records.append(record)
+                if math.dist((xyz[0]-cycle_start_xyz[0],xyz[1]-cycle_start_xyz[1]),stage.body[:2])>.065:
+                    raise RuntimeError(f"{stage.label}: body failed to follow weight transfer: {xyz}")
+                if stage.kind=="lift":
+                    support=[l for l in LEGS if l!=stage.swing]
+                    ground_contacts(support)
+                    clearance=feet[stage.swing][2]-cycle_start_feet[stage.swing][2]
+                    observed_margin=margin(com,[feet[l] for l in support])
+                    record["estimated_clearance_m"]=clearance
+                    record["estimated_support_margin_m"]=observed_margin
+                    print(f"{stage.label}: estimated clearance={clearance*1000:.1f} mm; estimated support margin={observed_margin*1000:.1f} mm; three support contacts observed.",flush=True)
+                    if clearance<.020 or observed_margin<.015:
+                        raise RuntimeError(f"{stage.label}: insufficient clearance or support margin")
+                    lifts+=1
+                elif stage.kind in ("shift","place","finish"):
+                    ground_contacts(LEGS)
+                    if stage.kind=="place":
+                        advance=feet[stage.swing][0]-cycle_start_feet[stage.swing][0]
+                        record["estimated_foot_advance_m"]=advance
+                        print(f"{stage.label}: estimated advance={advance*1000:.1f} mm; four foot contacts observed.",flush=True)
+                        if advance<.010:
+                            raise RuntimeError(f"{stage.label}: insufficient forward foot placement")
+                        placements+=1
+            final_xyz,final_rpy,final_feet,_,final_joints=observation(node,stream,g,m)
+            metrics=cycle_metrics(cycle_start_xyz,cycle_start_feet,final_xyz,final_rpy,final_feet,final_joints,nominal)
+            cycle_records.append({"cycle":cycle,"stages_completed":len(records)-before,
+                                  "lifts_completed":lifts,"placements_completed":placements,
+                                  "start_xyz":cycle_start_xyz,"end_xyz":final_xyz,**metrics})
+            print(f"PASS: cycle {cycle}/{args.cycles}: body advance={metrics['body_advance_m']*1000:.1f} mm; "
+                  f"lateral drift={metrics['lateral_drift_m']*1000:.1f} mm; lifts={lifts}; placements={placements}.",flush=True)
+            cycle_start_xyz,cycle_start_feet=final_xyz,final_feet
+        advance,lateral=validate_walk(args.cycles,cycle_records,start_xyz,final_xyz)
         foot_advances={l:final_feet[l][0]-start_feet[l][0] for l in LEGS}
         endpoint=max(abs(final_joints[n]-nominal[n]) for n in JOINTS)
-        if not .015<=advance<=.065 or lateral>.035 or min(foot_advances.values())<.010 or endpoint>.08 or max(map(abs,final_rpy))>.12:
-            raise RuntimeError(f"Final pose/displacement outside bounds: advance={advance:.4f}, lateral={lateral:.4f}, feet={foot_advances}, error={endpoint:.4f}, rpy={final_rpy}")
         print(f"PASS: final body displacement={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; joint return={endpoint:.4f} rad.",flush=True)
         # Confirm the unanchored robot is again stationary and stable.
         _,start_joint_stamp=node.fresh_state()
@@ -292,15 +309,18 @@ def main():
                  "estimated_foot_advances_m":foot_advances,"nominal_return_error_rad":endpoint,
                  "min_planned_com_margin_m":planned_margin,
                  "max_sampled_roll_pitch_rad":max(max(abs(s["rpy"][0]),abs(s["rpy"][1])) for s in body_samples),
-                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"hold_summary":hold_summary,"pose_stream_diagnostics":stream.diagnostics()}
+                 "cycles_requested":args.cycles,"cycles_completed":len(cycle_records),"cycles":cycle_records,"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"hold_summary":hold_summary,"pose_stream_diagnostics":stream.diagnostics()}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         print(f"METRICS: body advance={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; "
             f"sampled max roll/pitch={summary['max_sampled_roll_pitch_rad']:.4f} rad; nominal joint return={endpoint:.4f} rad.",flush=True)
         print(f"POSE STREAM: {json.dumps(stream.diagnostics())}",flush=True)
-        print("PASS: RadScout unsupported single-cycle step.",flush=True)
+        if args.cycles==1:
+            print("PASS: RadScout unsupported single-cycle step.",flush=True)
+        else:
+            print("PASS: RadScout three-cycle unsupported forward walk.",flush=True)
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
-        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream_diagnostics":stream.diagnostics()},indent=2)+"\n")
+        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"cycles_requested":args.cycles,"cycles_completed":len(cycle_records),"cycles":cycle_records,"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream_diagnostics":stream.diagnostics()},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
         print(f"POSE STREAM: {json.dumps(stream.diagnostics())}",flush=True)
         if released:

@@ -83,3 +83,7 @@ The prior CI run [51458545310](https://github.com/gabrielogungbure/charis-radsco
 ## v0.4.2 timestamp-order correction
 
 The first local streamed test rejected a backwards pose timestamp before commanding any motion. Because the report did not include the old and new stamps, the underlying transport or clock cause was not proven. This revision discards only late messages within 0.25 s of the accepted high-water timestamp; discarded packets cannot refresh receipt age or rewind the accepted state. A larger rollback, invalid sample, changed known publisher identity, multiple graph publishers, stale data, or pose/clock disagreement causes failure. The independently subscribed /clock must be fresh and within 0.25 s of pose time. The existing hold gap, joint/pose skew, drift and stability limits are unchanged. Reports include exact timestamp, late/duplicate counts, rollback magnitude and publisher IDs. Stop all prior Gazebo launches before every trial.
+
+## Owner acceptance
+
+The owner subsequently passed the corrected headless test with 32.2 mm body advance, 0.5 mm lateral drift, nominal joint return error 0.0000 rad, 197 pose observations over 10.00 simulated seconds, max pose gap 0.060 s, zero reported late/duplicate pose or clock packets and exact success marker. The owner confirmed the GUI test also worked. Proceed to [the repeated walking checkpoint](REPEATED_WALK_CHECKPOINT.md).
