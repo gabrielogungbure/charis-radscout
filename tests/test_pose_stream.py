@@ -25,8 +25,8 @@ class PoseStreamTests(unittest.TestCase):
         self.assertEqual(plugin.findtext("dimensions"),"3")
         self.assertEqual(plugin.findtext("odom_publish_frequency"),"50")
 
-    def push(self,b,stamp=100,frame=POSE_FRAME,child=BODY_FRAME,receipt=None):
-        b.ingest(stamp,frame,child,(.0322,0,.3594),(0,0,0,1),receipt=receipt)
+    def push(self,b,stamp=100,frame=POSE_FRAME,child=BODY_FRAME,receipt=None,publisher=None):
+        b.ingest(stamp,frame,child,(.0322,0,.3594),(0,0,0,1),receipt=receipt,publisher=publisher)
 
     def test_quaternion_and_frames(self):
         self.assertAlmostEqual(quaternion_rpy((0,0,math.sin(.25),math.cos(.25)))[2],.5)
@@ -50,12 +50,65 @@ class PoseStreamTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             b.fresh(previous=200,timeout=.01)
 
+    def test_bounded_late_packet_is_discarded(self):
+        b=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        self.push(b,stamp=1_000_000_000)
+        accepted=b.fresh()
+        self.push(b,stamp=980_000_000)
+        self.assertEqual(b.fresh(),accepted)
+        self.assertEqual(b.diagnostics()["late_pose_packets_discarded"],1)
+        self.assertAlmostEqual(b.diagnostics()["max_pose_reorder_s"],.02)
+        with self.assertRaises(RuntimeError):
+            b.fresh(previous=accepted.stamp_ns,timeout=.01)
+        self.push(b,stamp=1_020_000_000)
+        self.assertEqual(b.fresh(previous=accepted.stamp_ns).stamp_ns,1_020_000_000)
+
     def test_backwards_stamp(self):
         b=PoseBuffer(POSE_FRAME,BODY_FRAME)
-        self.push(b,stamp=200)
-        self.push(b,stamp=100)
-        with self.assertRaises(RuntimeError):
+        self.push(b,stamp=2_000_000_000)
+        self.push(b,stamp=1_000_000_000)
+        with self.assertRaisesRegex(RuntimeError,"rollback"):
             b.fresh()
+
+    def test_clock_agreement_and_delayed_clock(self):
+        b=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        self.push(b,stamp=1_000_000_000)
+        with self.assertRaises(RuntimeError):
+            b.fresh(require_clock=True,timeout=.01)
+        b.ingest_clock(1_020_000_000)
+        self.assertEqual(b.fresh(require_clock=True).stamp_ns,1_000_000_000)
+        b.ingest_clock(1_000_000_000)
+        self.assertEqual(b.diagnostics()["late_clock_packets_discarded"],1)
+        b.ingest_clock(2_000_000_000)
+        with self.assertRaisesRegex(RuntimeError,"unsynchronised"):
+            b.fresh(require_clock=True,timeout=.01)
+        b.ingest_clock(0)
+        with self.assertRaisesRegex(RuntimeError,"clock timestamp rollback"):
+            b.fresh(require_clock=True)
+
+    def test_publisher_identity_and_graph_failure(self):
+        b=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        self.push(b,stamp=1_000_000_000,publisher=(1,2))
+        self.push(b,stamp=1_020_000_000,publisher=(1,3))
+        with self.assertRaisesRegex(RuntimeError,"publisher changed"):
+            b.fresh()
+        b=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        b.ingest_clock(1_000_000_000,publisher=(2,3))
+        b.ingest_clock(1_020_000_000,publisher=(2,4))
+        with self.assertRaisesRegex(RuntimeError,"clock publisher changed"):
+            b.fresh()
+
+    def test_late_packets_cannot_replenish_freshness(self):
+        b=PoseBuffer(POSE_FRAME,BODY_FRAME)
+        self.push(b,stamp=1_000_000_000,receipt=time.monotonic()-2)
+        self.push(b,stamp=980_000_000)
+        with self.assertRaisesRegex(RuntimeError,"stale"):
+            b.fresh(timeout=.01)
+        self.push(b,stamp=1_020_000_000)
+        b.ingest_clock(1_020_000_000,receipt=time.monotonic()-2)
+        b.ingest_clock(1_000_000_000)
+        with self.assertRaisesRegex(RuntimeError,"stale"):
+            b.fresh(require_clock=True,timeout=.01)
 
     def sample(self,seconds,xyz=(.0322,0,.3594),rpy=(0,0,0)):
         return PoseSample(round(seconds*1e9),xyz,rpy,time.monotonic())

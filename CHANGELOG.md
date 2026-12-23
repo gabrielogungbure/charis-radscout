@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.4.2 timestamp-order correction
+
+- Handle bounded late pose/clock messages without changing the monotonic accepted timestamp or refreshing stale data.
+- Cross-check the independent ROS simulation clock and publisher identity/count; reject true larger clock rollbacks and preserve diagnostic evidence.
+- No changes to the gait or prior acceptance bounds.
+
 ## Unreleased — v0.4.2 pose monitoring correction
 
 - The local single-step motion matched CI but the final stability test rejected a 5.952-second sampling gap.

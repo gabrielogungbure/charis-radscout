@@ -23,6 +23,7 @@ from rclpy.node import Node
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from nav_msgs.msg import Odometry
+from rosgraph_msgs.msg import Clock
 import xacro
 
 from build_standing import WORLD, RELEASE, HEIGHT, POSE_TOPIC, POSE_FRAME, BODY_FRAME, resolve_contact_topics
@@ -39,17 +40,29 @@ class PoseSubscriber(Node):
         super().__init__("radscout_step_pose_monitor")
         self.buffer=PoseBuffer(POSE_FRAME,BODY_FRAME)
         self.sub=self.create_subscription(Odometry,POSE_TOPIC,self.on_pose,qos_profile_sensor_data)
+        self.clock_sub=self.create_subscription(Clock,"/clock",self.on_clock,qos_profile_sensor_data)
+        self.graph_timer=self.create_timer(.5,self.check_publishers)
 
-    def on_pose(self,msg):
+    def check_publishers(self):
+        for topic in (POSE_TOPIC,"/clock"):
+            count=self.count_publishers(topic)
+            if count>1:
+                self.buffer.fail(f"Multiple publishers on {topic}: {count}. Stop all other simulations.")
+
+    def on_clock(self,msg,info):
+        self.buffer.ingest_clock(msg.clock.sec*10**9+msg.clock.nanosec,
+                                 publisher=info.get("publisher_gid"))
+
+    def on_pose(self,msg,info):
         h=msg.header
         p=msg.pose.pose.position
         q=msg.pose.pose.orientation
         self.buffer.ingest(h.stamp.sec*10**9+h.stamp.nanosec,h.frame_id,msg.child_frame_id,
-                           (p.x,p.y,p.z),(q.x,q.y,q.z,q.w))
+                           (p.x,p.y,p.z),(q.x,q.y,q.z,q.w),publisher=info.get("publisher_gid"))
 
 
 def guard(stream,previous=-1):
-    sample=stream.fresh(previous)
+    sample=stream.fresh(previous,require_clock=True)
     xyz,rpy=sample.xyz,sample.rpy
     if not .27<=xyz[2]<=.44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>.23:
         raise RuntimeError(f"Unsupported body outside motion guard: {xyz}, {rpy}")
@@ -57,14 +70,14 @@ def guard(stream,previous=-1):
 
 
 def supported_pose(stream):
-    sample=stream.fresh(timeout=10.)
+    sample=stream.fresh(timeout=10.,require_clock=True)
     if max(abs(a-b) for a,b in zip(sample.xyz,(0.,0.,HEIGHT)))>.015 or max(map(abs,sample.rpy))>.03:
         raise RuntimeError(f"Support precondition failed: {sample.xyz}, {sample.rpy}")
     return sample
 
 
 def settle(node,stream,nominal):
-    begin=stream.fresh().stamp_ns
+    begin=stream.fresh(require_clock=True).stamp_ns
     last=begin
     _,joint_stamp=node.fresh_state()
     deadline=time.monotonic()+35
@@ -202,7 +215,10 @@ def main():
     hold_samples=[]
     try:
         node.verify_controllers()
+        pose_node.check_publishers()
         supported_pose(stream)
+        if any(pose_node.count_publishers(topic)!=1 for topic in (POSE_TOPIC,"/clock")):
+            raise RuntimeError("Expected exactly one odometry publisher and one simulation clock publisher")
         print('PASS: timestamped 3D simulator body pose stream; supported height verified.',flush=True)
         node.move(nominal,"supported nominal pose")
         info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
@@ -276,15 +292,17 @@ def main():
                  "estimated_foot_advances_m":foot_advances,"nominal_return_error_rad":endpoint,
                  "min_planned_com_margin_m":planned_margin,
                  "max_sampled_roll_pitch_rad":max(max(abs(s["rpy"][0]),abs(s["rpy"][1])) for s in body_samples),
-                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"hold_summary":hold_summary}
+                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"hold_summary":hold_summary,"pose_stream_diagnostics":stream.diagnostics()}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         print(f"METRICS: body advance={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; "
             f"sampled max roll/pitch={summary['max_sampled_roll_pitch_rad']:.4f} rad; nominal joint return={endpoint:.4f} rad.",flush=True)
+        print(f"POSE STREAM: {json.dumps(stream.diagnostics())}",flush=True)
         print("PASS: RadScout unsupported single-cycle step.",flush=True)
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
-        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples},indent=2)+"\n")
+        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream_diagnostics":stream.diagnostics()},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
+        print(f"POSE STREAM: {json.dumps(stream.diagnostics())}",flush=True)
         if released:
             try:
                 subprocess.run(["gz","service","-s",f"/world/{WORLD}/control","--reqtype","gz.msgs.WorldControl",
