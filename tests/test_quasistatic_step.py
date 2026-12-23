@@ -3,9 +3,10 @@ from pathlib import Path
 import json
 import math
 import unittest
+import xml.etree.ElementTree as ET
 from test_crawl_kinematics import model
 from leg_kinematics import LEGS, JOINTS, load_geometries
-from quasistatic_step import plan_step, com_body, margin, world_point, STEP_M, MIN_MARGIN_M, ORDER
+from quasistatic_step import mass_properties, plan_step, com_body, margin, world_point, STEP_M, MIN_MARGIN_M, ORDER
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -17,6 +18,16 @@ class StepTests(unittest.TestCase):
             for k,v in zip(("hip","thigh","shank","foot"),[(.32,(0,self.g[l].offset/2,0)),(.60,(0,0,-.1)),(.36,(0,0,-.1)),(.08,(0,0,0))]):
                 self.m[f"{l}_{k}_link"]=v
         self.nominal=json.loads((ROOT/"src/radscout_description/config/nominal_pose.json").read_text())["joint_positions"]
+
+    def test_inertial_origin_default(self):
+        root=model()
+        for name,(mass,xyz) in self.m.items():
+            link=ET.SubElement(root,"link",name=name)
+            inertial=ET.SubElement(link,"inertial")
+            ET.SubElement(inertial,"mass",value=str(mass))
+            if not name.endswith("_foot_link"):
+                ET.SubElement(inertial,"origin",xyz=" ".join(map(str,xyz)))
+        self.assertEqual(mass_properties(root),self.m)
 
     def test_nominal_com(self):
         x,y,z=com_body(self.g,self.m,self.nominal)

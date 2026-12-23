@@ -58,7 +58,7 @@ def mass_properties(root):
             continue
         m = float(inertial.find("mass").get("value"))
         origin = inertial.find("origin")
-        xyz = tuple(float(v) for v in origin.get("xyz").split())
+        xyz = tuple(float(v) for v in origin.get("xyz", "0 0 0").split()) if origin is not None else (0.,0.,0.)
         if m <= 0 or not math.isfinite(m) or len(xyz)!=3 or not all(map(math.isfinite,xyz)):
             raise ValueError("Invalid inertial properties")
         props[link.get("name")] = (m,xyz)
