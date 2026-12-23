@@ -142,3 +142,11 @@ def plan_step(geometries,masses,nominal):
         stage(f"{l}: place",l,"place",centre,target,1.5)
     stage("advance body to centre","", "finish",(STEP_M,0.,BODY_HEIGHT_M),feet,3.)
     return stages
+
+def read_pose_retry(query, parse):
+    """Retry one empty transport response; never retry a nonempty invalid pose."""
+    raw=query()
+    if not raw.strip():
+        print("WARNING: empty Gazebo pose response; retrying once.",flush=True)
+        raw=query()
+    return parse(raw)

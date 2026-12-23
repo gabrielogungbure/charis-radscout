@@ -21,14 +21,19 @@ import rclpy
 import xacro
 
 from build_standing import WORLD, RELEASE, resolve_contact_topics
-from check_standing import pose, supported_pose, monitor, verify_feet, contact_now
+from check_standing import supported_pose, monitor, verify_feet, contact_now
+from build_fixture import parse_model_pose
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
-from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point
+from quasistatic_step import plan_step, mass_properties, com_body, margin, world_point, read_pose_retry
+
+
+def query_pose():
+    return subprocess.run(["gz","model","-m","radscout","--pose"],check=True,capture_output=True,text=True,timeout=10).stdout
 
 
 def guard():
-    xyz,rpy=pose()
+    xyz,rpy=read_pose_retry(query_pose,lambda output:parse_model_pose(output,WORLD))
     if not .27 <= xyz[2] <= .44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>.23:
         raise RuntimeError(f"Unsupported body outside motion guard: {xyz}, {rpy}")
     return xyz,rpy
@@ -146,6 +151,7 @@ def main():
     released=False
     records=[]
     body_samples=[]
+    hold_samples=[]
     try:
         node.verify_controllers()
         supported_pose()
@@ -194,24 +200,39 @@ def main():
         endpoint=max(abs(final_joints[n]-nominal[n]) for n in JOINTS)
         if not .015<=advance<=.065 or lateral>.035 or min(foot_advances.values())<.010 or endpoint>.08 or max(map(abs,final_rpy))>.12:
             raise RuntimeError(f"Final pose/displacement outside bounds: advance={advance:.4f}, lateral={lateral:.4f}, feet={foot_advances}, error={endpoint:.4f}, rpy={final_rpy}")
+        print(f"PASS: final body displacement={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; joint return={endpoint:.4f} rad.",flush=True)
         # Confirm the unanchored robot is again stationary and stable.
-        settling=monitor(node,nominal,10,accepted=False)
-        rested_xyz,rested_rpy,_,_,_=observation(node,g,m)
-        if math.dist(rested_xyz,final_xyz)>.015 or max(map(abs,rested_rpy))>.12:
-            raise RuntimeError("Post-step stationary hold failed")
+        _,start_stamp=node.fresh_state()
+        last_stamp=start_stamp
+        hold_deadline=time.monotonic()+90
+        while (last_stamp-start_stamp)/1e9<10:
+            if time.monotonic()>hold_deadline:
+                raise RuntimeError("Post-step hold deadline exceeded")
+            rested_xyz,rested_rpy=guard()
+            q,stamp=node.fresh_state(last_stamp)
+            elapsed=(stamp-start_stamp)/1e9
+            gap=(stamp-last_stamp)/1e9
+            last_stamp=stamp
+            hold_samples.append({"sim_s":elapsed,"xyz":rested_xyz,"rpy":rested_rpy,"gap_s":gap})
+            if (not .30<=rested_xyz[2]<=.40 or math.dist(rested_xyz,final_xyz)>.015 or
+                max(map(abs,rested_rpy))>.12 or max(abs(q[n]-nominal[n]) for n in JOINTS)>.12 or gap>3.):
+                raise RuntimeError(f"Post-step stationary hold failed: {hold_samples[-1]}")
+        if len(hold_samples)<5:
+            raise RuntimeError("Inadequate stationary hold sampling")
+        print(f"PASS: post-step hold: {len(hold_samples)} observations over {hold_samples[-1]['sim_s']:.2f} simulated seconds.",flush=True)
         verify_feet()
         summary={"status":"pass","body_advance_m":advance,"lateral_drift_m":lateral,
                  "estimated_foot_advances_m":foot_advances,"nominal_return_error_rad":endpoint,
                  "min_planned_com_margin_m":planned_margin,
                  "max_sampled_roll_pitch_rad":max(max(abs(s["rpy"][0]),abs(s["rpy"][1])) for s in body_samples),
-                 "stages":records,"body_pose_samples":body_samples}
+                 "stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         print(f"METRICS: body advance={advance*1000:.1f} mm; lateral drift={lateral*1000:.1f} mm; "
             f"sampled max roll/pitch={summary['max_sampled_roll_pitch_rad']:.4f} rad; nominal joint return={endpoint:.4f} rad.",flush=True)
         print("PASS: RadScout unsupported single-cycle step.",flush=True)
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
-        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"stages":records,"body_pose_samples":body_samples},indent=2)+"\n")
+        (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"stages":records,"body_pose_samples":body_samples,"hold_samples":hold_samples},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
         if released:
             try:

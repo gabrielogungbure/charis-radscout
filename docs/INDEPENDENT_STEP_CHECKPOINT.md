@@ -61,7 +61,7 @@ new apt packages are needed. The headless test is `bash scripts/check_step.sh`.
   advance; estimate at least 10 mm forward placement for every foot.
 - Require final measured body advance 15–65 mm, lateral drift <= 35 mm,
   final attitude <= 0.12 rad, nominal joint error <= 0.08 rad and a
-  subsequent ten-simulated-second stationary observation with contacts.
+  subsequent ten-simulated-second stationary observation with contacts, at least five samples, pose sample gaps <= 3 s and no more than 15 mm sampled drift. One empty pose transport reply may be retried; invalid nonempty poses are rejected.
 - Save the full planned stages and success/failure evidence in JSON.
   On caught runtime failure, cancel an incomplete motion and request
   simulation pause; this is not a hardware stop.
