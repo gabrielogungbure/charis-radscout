@@ -84,3 +84,7 @@ torque, actuator saturation, or locomotion. The next milestone will develop
 slow free-standing crawl with explicit weight transfer and balance checks.
 No real robot interfaces are present. All limits are simulation research
 acceptance criteria, not safety-rated controls.
+
+## Acceptance record
+
+[CI run 51455125248](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51455125248) passed all 38 offline tests and the live crawl rehearsal. All four legs recorded two lifts, 79.8 mm estimated sweep and 37.6 mm estimated peak lift; maximum joint tracking error 0.0740 rad and nominal return error 0.0058 rad. The owner subsequently reported a successful local test; local numeric logs were not supplied.

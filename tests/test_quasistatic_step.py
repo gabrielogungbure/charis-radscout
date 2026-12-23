@@ -1,0 +1,51 @@
+"""Regression checks for whole-body COM and quasi-static step planning."""
+from pathlib import Path
+import json
+import math
+import unittest
+from test_crawl_kinematics import model
+from leg_kinematics import LEGS, JOINTS, load_geometries
+from quasistatic_step import plan_step, com_body, margin, world_point, STEP_M, MIN_MARGIN_M, ORDER
+
+ROOT=Path(__file__).resolve().parents[1]
+
+class StepTests(unittest.TestCase):
+    def setUp(self):
+        self.g=load_geometries(model())
+        self.m={"body_link":(5.,(0.,0.,0.))}
+        for l in LEGS:
+            for k,v in zip(("hip","thigh","shank","foot"),[(.32,(0,self.g[l].offset/2,0)),(.60,(0,0,-.1)),(.36,(0,0,-.1)),(.08,(0,0,0))]):
+                self.m[f"{l}_{k}_link"]=v
+        self.nominal=json.loads((ROOT/"src/radscout_description/config/nominal_pose.json").read_text())["joint_positions"]
+
+    def test_nominal_com(self):
+        x,y,z=com_body(self.g,self.m,self.nominal)
+        self.assertAlmostEqual(y,0.)
+        self.assertLess(abs(x),.03)
+        self.assertTrue(-.15<z<0.)
+
+    def test_signed_margin(self):
+        tri=[(0,0,0),(1,0,0),(0,1,0)]
+        self.assertAlmostEqual(margin((.1,.1,0),tri),.1)
+        self.assertLess(margin((1,1,0),tri),0.)
+
+    def test_world_rotation(self):
+        x,y,z=world_point((1,0,0),(1,2,3),(0,0,math.pi/2))
+        self.assertAlmostEqual(x,1.)
+        self.assertAlmostEqual(y,3.)
+        self.assertAlmostEqual(z,3.)
+
+    def test_plan_order_margins_and_return(self):
+        stages=plan_step(self.g,self.m,self.nominal)
+        self.assertEqual(len(stages),13)
+        self.assertEqual(tuple(s.swing for s in stages if s.kind=="lift"),ORDER)
+        self.assertTrue(all(s.min_support_margin>=MIN_MARGIN_M for s in stages if s.kind in ("lift","place")))
+        self.assertAlmostEqual(stages[-1].body[0],STEP_M)
+        self.assertLess(math.dist(stages[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
+        for l,g in self.g.items():
+            self.assertAlmostEqual(stages[-1].feet[l][0]-g.forward([self.nominal[n] for n in g.names])[0],STEP_M)
+
+    def test_support_margin_rejects_unstable_mass_distribution(self):
+        self.m["body_link"]=(100.,(1.,0.,0.))
+        with self.assertRaises(ValueError):
+            plan_step(self.g,self.m,self.nominal)

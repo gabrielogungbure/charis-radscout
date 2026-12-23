@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.4.2 unsupported single-cycle step
+
+- Recorded owner-reported supported crawl acceptance.
+- Added full-model COM projection, quasi-static support-triangle weight transfer, a bounded four-leg forward placement sequence and independent body-pose/contact evidence.
+- Added offline and live unsupported stepping checks. Continuous walking remains a later gate.
+
 ## Unreleased — v0.4.1 supported crawl rehearsal
 
 - Recorded owner-reported acceptance and CI evidence for three 60-second standing trials.
