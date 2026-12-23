@@ -1,0 +1,17 @@
+{
+  "units": "rad",
+  "joint_positions": {
+    "fl_hip_roll_joint": 0.12,
+    "fl_hip_pitch_joint": -0.55,
+    "fl_knee_joint": 1.10,
+    "fr_hip_roll_joint": -0.12,
+    "fr_hip_pitch_joint": -0.55,
+    "fr_knee_joint": 1.10,
+    "rl_hip_roll_joint": 0.12,
+    "rl_hip_pitch_joint": -0.55,
+    "rl_knee_joint": 1.10,
+    "rr_hip_roll_joint": -0.12,
+    "rr_hip_pitch_joint": -0.55,
+    "rr_knee_joint": 1.10
+  }
+}

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="radscout">
 
-  <!-- Original first-leg research model; dimensions in metres, mass in kg.
+  <!-- Original four-leg research model; dimensions in metres, mass in kg.
        These are provisional design assumptions, not measured hardware data. -->
   <xacro:property name="body_length" value="0.48"/>
   <xacro:property name="body_width" value="0.24"/>
@@ -55,8 +55,13 @@
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
 
-  <!-- ROS axes: +X forward, +Y left, +Z up. Front-left only in this checkpoint. -->
-  <xacro:radscout_leg prefix="fl" mount_x="0.17" mount_y="${body_width/2+0.005}" side="1"/>
+  <!-- ROS axes: +X forward, +Y left, +Z up. Four identical, mirrored legs. -->
+  <xacro:property name="hip_x" value="0.17"/>
+  <xacro:property name="hip_y" value="${body_width/2+0.005}"/>
+  <xacro:radscout_leg prefix="fl" mount_x="${hip_x}" mount_y="${hip_y}" side="1"/>
+  <xacro:radscout_leg prefix="fr" mount_x="${hip_x}" mount_y="${-hip_y}" side="-1"/>
+  <xacro:radscout_leg prefix="rl" mount_x="${-hip_x}" mount_y="${hip_y}" side="1"/>
+  <xacro:radscout_leg prefix="rr" mount_x="${-hip_x}" mount_y="${-hip_y}" side="-1"/>
 
   <!-- No controllers, sensors, Gazebo plugins or physical actuation yet. -->
 </robot>

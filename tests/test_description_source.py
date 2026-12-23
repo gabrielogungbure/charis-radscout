@@ -1,4 +1,5 @@
-"""ROS-independent checks for the single-leg description package's source files."""
+"""ROS-independent checks for the quadruped description package's source files."""
+import json
 from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
@@ -25,8 +26,8 @@ class DescriptionSourceTests(unittest.TestCase):
         self.assertIsNotNone(robot.find("joint[@name='body_fixed_joint']"))
         ns = {"xacro": "http://www.ros.org/wiki/xacro"}
         leg_calls = robot.findall("xacro:radscout_leg", ns)
-        self.assertEqual(len(leg_calls), 1)
-        self.assertEqual(leg_calls[0].get("prefix"), "fl")
+        self.assertEqual(len(leg_calls), 4)
+        self.assertEqual({call.get("prefix") for call in leg_calls}, {"fl", "fr", "rl", "rr"})
         macro = ET.parse(PACKAGE / "urdf/leg.xacro").getroot()
         self.assertIsNotNone(macro.find("xacro:macro[@name='radscout_leg']", ns))
 
@@ -36,9 +37,23 @@ class DescriptionSourceTests(unittest.TestCase):
             "urdf/leg.xacro",
             "launch/display.launch.py",
             "rviz/description.rviz",
+            "config/nominal_pose.json",
         ):
             with self.subTest(resource=name):
                 self.assertTrue((PACKAGE / name).is_file())
+
+
+    def test_nominal_pose_defines_twelve_joints(self):
+        pose = json.loads((PACKAGE / "config/nominal_pose.json").read_text())
+        self.assertEqual(pose["units"], "rad")
+        positions = pose["joint_positions"]
+        expected = {f"{leg}_{joint}_joint" for leg in ("fl", "fr", "rl", "rr")
+                    for joint in ("hip_roll", "hip_pitch", "knee")}
+        self.assertEqual(set(positions), expected)
+        for left, right in (("fl", "fr"), ("rl", "rr")):
+            self.assertEqual(positions[f"{left}_hip_roll_joint"], -positions[f"{right}_hip_roll_joint"])
+            for joint in ("hip_pitch", "knee"):
+                self.assertEqual(positions[f"{left}_{joint}_joint"], positions[f"{right}_{joint}_joint"])
 
 
 if __name__ == "__main__":

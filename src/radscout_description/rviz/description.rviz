@@ -16,7 +16,7 @@ Visualization Manager:
       Offset:
         X: 0
         Y: 0
-        Z: -0.43
+        Z: -0.36
     - Alpha: 1
       Class: rviz_default_plugins/RobotModel
       Collision Enabled: false
@@ -28,7 +28,7 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /robot_description
       Enabled: true
-      Name: RadScout first leg
+      Name: RadScout quadruped
       TF Prefix: ""
       Visual Enabled: true
   Enabled: true
@@ -40,11 +40,11 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 1.45
+      Distance: 1.65
       Focal Point:
         X: 0
         Y: 0
         Z: -0.13
       Pitch: 0.45
       Target Frame: <Fixed Frame>
-      Yaw: 0.8
+      Yaw: 0.62

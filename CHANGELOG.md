@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — v0.1 first-leg checkpoint
+## Unreleased — v0.1 12-DOF description checkpoint
+
+- Replicated the leg macro at the four corners with mirrored lateral offsets and documented nominal joint positions.
+- Added expanded-model verification of 18 links, 12 revolute joints, five fixed joints, kinematic symmetry and mass/inertia.
+- Recorded the owner's first-leg RViz visualisation evidence; full quadruped visualisation is pending.
+
+## v0.1 first-leg checkpoint (historical)
 
 - Added a reusable three-revolute-joint Xacro leg, initial front-left instance, fixed spherical foot, and joint slider visualisation.
 - Recorded local chassis visualisation evidence; the first leg still requires local acceptance.

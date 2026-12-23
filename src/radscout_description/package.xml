@@ -2,7 +2,7 @@
 <package format="3">
   <name>radscout_description</name>
   <version>0.1.0</version>
-  <description>Charis RadScout original robot description; first articulated leg checkpoint.</description>
+  <description>Charis RadScout original robot description; four-legged 12-DOF kinematic description checkpoint.</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

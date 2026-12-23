@@ -62,4 +62,4 @@ jobs:
           trap 'rm -f "$file"' EXIT
           xacro "$(ros2 pkg prefix --share radscout_description)/urdf/radscout.urdf.xacro" -o "$file"
           check_urdf "$file"
-          python3 tests/validate_expanded_description.py "$file"
+          python3 tests/validate_expanded_description.py "$file" "$(ros2 pkg prefix --share radscout_description)/config/nominal_pose.json"

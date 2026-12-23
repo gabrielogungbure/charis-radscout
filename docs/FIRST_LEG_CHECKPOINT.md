@@ -1,4 +1,13 @@
-# v0.1 checkpoint 2 — First articulated leg
+# v0.1 checkpoint 2 — First articulated leg (visual checkpoint accepted)
+
+**Evidence:** the owner supplied an RViz screenshot on 23 December 2026
+showing the connected torso and articulated front-left leg, all three joint
+sliders with non-default positions, and Global Status: OK. The
+[checkpoint commit](https://github.com/gabrielogungbure/charis-radscout/tree/a821da59f64bb5a4520686b6a76458ba5dfa5b9f8a6d0aca9e19d0d8504d7955)
+and [successful CI run](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51416430199)
+retain the single-leg model and validation evidence. This is visual evidence,
+not a complete motion sweep, contact or balance test. The procedure below is
+historical; subsequent work is documented in the [quadruped checkpoint](QUADRUPED_CHECKPOINT.md).
 
 The [chassis checkpoint](CHASSIS_CHECKPOINT.md) was accepted in RViz.
 Now inspect the front-left leg, one joint at a time, before creating the
