@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.3 supported-release standing trial
+
+- Recorded owner acceptance of the fixed-base twelve-joint control experiment.
+- Added an isolated detachable support, per-foot contact sensors and a bounded 10-second standing observation with pose/feedback checks and a failure pause request.
+- Repeatability over three 60-second trials remains a later gate.
+
 ## Unreleased — v0.3 fixed-base control fixture
 
 - Reused the accepted quadruped description; generate a controlled SDF with a permanent world-to-chassis anchor.

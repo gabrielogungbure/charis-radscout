@@ -85,10 +85,10 @@ def build_fixture_world(source_world, converted):
 
 
 
-def parse_fixture_pose(output):
-    """Validate the live gz model pose in both whitespace and pipe formats."""
+def parse_model_pose(output, world_name):
+    """Read a finite named Gazebo world/model pose in either CLI format."""
     clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
-    if f"world [{WORLD}]" not in clean or "- Name: radscout" not in clean or "Pose" not in clean:
+    if f"world [{world_name}]" not in clean or "- Name: radscout" not in clean or "Pose" not in clean:
         raise ValueError(f"Fixture world or model pose missing: {clean}")
     tail = clean.split("Pose", 1)[1]
     rows = re.findall(r"(?m)^\s*\[([^\[\]\n]+)\]\s*$", tail)
@@ -97,6 +97,12 @@ def parse_fixture_pose(output):
     position, attitude = ([float(v) for v in row.replace("|", " ").split()] for row in rows)
     if len(position) != 3 or len(attitude) != 3 or not all(map(math.isfinite, position + attitude)):
         raise ValueError(f"Invalid Gazebo pose values: {clean}")
+    return position, attitude
+
+
+def parse_fixture_pose(output):
+    """Validate the original fixed-base acceptance pose."""
+    position, attitude = parse_model_pose(output, WORLD)
     if max(abs(a-b) for a,b in zip(position, (0., 0., HEIGHT))) > .02 or max(map(abs, attitude)) > .03:
         raise ValueError(f"Fixture body not anchored: position={position}, attitude={attitude}")
     return position, attitude

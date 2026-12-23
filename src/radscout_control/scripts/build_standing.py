@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Generate an isolated standing world with releasable support and foot contacts."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import xml.etree.ElementTree as ET
+
+from build_fixture import build_control_urdf, build_fixture_world
+
+WORLD = "radscout_standing"
+HEIGHT = .435                 # 7 mm above the unflexed leg/foot swept extent
+LEGS = ("fl", "fr", "rl", "rr")
+RELEASE = "/radscout/standing/release"
+SUPPORT_STATE = "/radscout/standing/support_state"
+CONTACT = "/radscout/standing/contact/"
+
+
+def build_standing_world(baseline, converted):
+    tree = build_fixture_world(baseline, converted)
+    world = tree.find("world")
+    world.set("name", WORLD)
+    model = world.find("model[@name='radscout']")
+    anchor = model.find("joint[@name='fixture_world_anchor']")
+    chassis = anchor.findtext("child")
+    model.remove(anchor)
+    model.find("pose").text = f"0 0 {HEIGHT} 0 0 0"
+
+    # Separate collision-free static support: only the detachable joint carries
+    # weight before release. No permanent world anchor remains on the robot.
+    support = ET.SubElement(world, "model", name="standing_support")
+    ET.SubElement(support, "static").text = "true"
+    ET.SubElement(support, "pose").text = f"0 0 {HEIGHT} 0 0 0"
+    ET.SubElement(support, "link", name="support_link")
+    plugin = ET.SubElement(support, "plugin", filename="gz-sim-detachable-joint-system",
+                           name="gz::sim::systems::DetachableJoint")
+    for tag, value in (("parent_link", "support_link"), ("child_model", "radscout"),
+                       ("child_link", chassis), ("detach_topic", RELEASE),
+                       ("output_topic", SUPPORT_STATE)):
+        ET.SubElement(plugin, tag).text = value
+
+    ET.SubElement(world, "plugin", filename="gz-sim-contact-system",
+                  name="gz::sim::systems::Contact")
+    for leg in LEGS:
+        # Fixed feet are lumped into their shank links by SDFormat. Identify
+        # each actual spherical collision rather than guessing a generated name.
+        spheres = [(link, collision) for link in model.findall("link")
+                   if link.get("name", "").startswith(leg + "_")
+                   for collision in link.findall("collision")
+                   if collision.find("geometry/sphere") is not None]
+        if len(spheres) != 1:
+            raise ValueError(f"Expected exactly one foot collision for {leg}")
+        link, collision = spheres[0]
+        sensor = ET.SubElement(link, "sensor", name=f"{leg}_foot_contact", type="contact")
+        ET.SubElement(sensor, "always_on").text = "true"
+        ET.SubElement(sensor, "update_rate").text = "50"
+        ET.SubElement(sensor, "topic").text = CONTACT + leg
+        ET.SubElement(ET.SubElement(sensor, "contact"), "collision").text = collision.get("name")
+    return tree
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("description", "nominal", "controllers", "baseline", "output"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    args = parser.parse_args()
+    import xacro
+    robot = ET.fromstring(xacro.process_file(str(args.description)).toxml())
+    nominal = json.loads(args.nominal.read_text())["joint_positions"]
+    build_control_urdf(robot, nominal, args.controllers)
+    args.output.mkdir(parents=True, exist_ok=True)
+    urdf = args.output / "standing.urdf"
+    ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
+    result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
+                            text=True, timeout=30)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout))
+    sdf = args.output / "standing.sdf"
+    ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
+    subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)
+    print("Validated standing world with detachable support and four contact sensors.")
+
+
+if __name__ == "__main__":
+    main()

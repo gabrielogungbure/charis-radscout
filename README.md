@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.3 development — fixed-base simulated joint control.** The v0.2 paused-import checkpoint passed CI and local GUI inspection. This branch adds a permanently anchored simulation fixture for twelve-joint position control and feedback; see the [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md). Standing balance, dynamic contacts and locomotion remain unverified.
+**v0.3 development — supported-release standing experiment.** Fixed-base twelve-joint control passed CI and owner validation. This branch adds a [short standing trial](docs/STANDING_CHECKPOINT.md) under gravity, starting with detachable support and four individual contact observations. The three 60-second stability trials, robust balance and locomotion remain later acceptance gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

@@ -71,6 +71,25 @@ For an automated headless equivalent, build the workspace and run
 `bash scripts/check_control_fixture.sh`. The GitHub workflow uses this same
 script and preserves diagnostic logs.
 
+## Acceptance evidence — 23 December 2026
+
+The corrected CI run [51430750921](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51430750921)
+passed fixed-base control. The project owner subsequently ran the same test
+on the reference laptop and reported:
+
+| Metric | Owner's local result |
+|---|---:|
+| Claimed simulated position interfaces | 12 |
+| Maximum nominal error | 0.0000 rad |
+| Maximum flexion error | 0.0040 rad |
+| Maximum return error | 0.0044 rad |
+| Minimum measured joint movement | 0.1369 rad |
+| Overall result | PASS |
+
+The owner confirmed that the legs moved and returned. The fixed-base
+checkpoint is accepted; independently standing under gravity is the
+[next checkpoint](STANDING_CHECKPOINT.md).
+
 ## Exit criterion
 
 CI and local joint feedback/motion evidence are required before designing

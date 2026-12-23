@@ -24,7 +24,8 @@ from build_fixture import JOINTS, WORLD, parse_fixture_pose
 
 
 class FixtureCheck(Node):
-    def __init__(self):
+    def __init__(self, pose_guard=None):
+        self.pose_guard = pose_guard or verify_anchor
         super().__init__("radscout_fixture_acceptance")
         self.sample = None
         self.sub = self.create_subscription(
@@ -108,7 +109,7 @@ class FixtureCheck(Node):
         error = max(abs(values[n] - target[n]) for n in JOINTS)
         if error > .08:
             raise RuntimeError(f"{label}: measured error {error:.4f} rad exceeds 0.08 rad")
-        verify_anchor()
+        self.pose_guard()
         print(f"PASS: {label}; maximum measured error {error:.4f} rad.", flush=True)
         return values
 
