@@ -1,4 +1,14 @@
-# v0.1 checkpoint 3 — Full quadruped description
+# v0.1 checkpoint 3 — Full quadruped description (visual baseline accepted)
+
+**Evidence (23 December 2026):** the owner supplied an RViz screenshot
+showing the complete connected quadruped in its initial mirrored pose,
+the joint-state slider GUI, and Global Status: OK. The preceding
+[description commit](https://github.com/gabrielogungbure/charis-radscout/tree/25c5764e92a73b01fe1fba0e6fa7635ccde54c7b82fbe7c758fd200da6168f66)
+and [successful workflow](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51419505914)
+verify the build, all twelve joint definitions, inertias and nominal foot
+symmetry. The screenshot confirms visualisation; it does not document a
+full motion sweep or prove physical stability. Complete per-joint motion
+testing and physics acceptance remain separate tasks.
 
 The [chassis](CHASSIS_CHECKPOINT.md) and [first-leg](FIRST_LEG_CHECKPOINT.md)
 checkpoints were visualised locally. The original reusable leg macro is now

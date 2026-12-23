@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased — v0.1 12-DOF description checkpoint
+## v0.1 — 12-DOF description baseline
 
 - Replicated the leg macro at the four corners with mirrored lateral offsets and documented nominal joint positions.
 - Added expanded-model verification of 18 links, 12 revolute joints, five fixed joints, kinematic symmetry and mass/inertia.
-- Recorded the owner's first-leg RViz visualisation evidence; full quadruped visualisation is pending.
+- Recorded the owner's first-leg and full-quadruped RViz visualisation evidence. The visual baseline is accepted; physics, full motion sweep and locomotion remain unverified.
 
 ## v0.1 first-leg checkpoint (historical)
 
