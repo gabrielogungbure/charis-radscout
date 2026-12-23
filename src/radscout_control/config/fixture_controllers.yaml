@@ -1,0 +1,37 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    use_sim_time: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    fixture_trajectory:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+joint_state_broadcaster:
+  ros__parameters:
+    use_local_topics: true
+
+fixture_trajectory:
+  ros__parameters:
+    joints:
+      - fl_hip_roll_joint
+      - fl_hip_pitch_joint
+      - fl_knee_joint
+      - fr_hip_roll_joint
+      - fr_hip_pitch_joint
+      - fr_knee_joint
+      - rl_hip_roll_joint
+      - rl_hip_pitch_joint
+      - rl_knee_joint
+      - rr_hip_roll_joint
+      - rr_hip_pitch_joint
+      - rr_knee_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    allow_partial_joints_goal: false
+    constraints:
+      goal_time: 3.0
+      stopped_velocity_tolerance: 0.20

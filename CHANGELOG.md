@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.3 fixed-base control fixture
+
+- Reused the accepted quadruped description; generate a controlled SDF with a permanent world-to-chassis anchor.
+- Added simulated 12-joint position interfaces, joint state broadcaster, trajectory controller, clock bridge, bounded joint acceptance test and integration CI.
+- No free-standing balance, gait or real hardware support.
+
 ## Unreleased — v0.2 paused Gazebo import
 
 - Added a minimal gravity/contact world, paused spawn launch, Gazebo SDFormat import checks, model-presence and pause validation, and headless CI.

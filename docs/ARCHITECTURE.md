@@ -1,6 +1,6 @@
 # Proposed system architecture
 
-**Status: design only.** There are no implemented ROS packages on the foundation branch. Names, interfaces and component boundaries below are proposals to validate incrementally.
+**Status: staged implementation.** Description and paused Gazebo import are accepted. The v0.3 development branch introduces a fixed-base control fixture; see the [checkpoint](CONTROL_FIXTURE_CHECKPOINT.md). Later package boundaries below remain proposed. The fixture uses a dedicated ROS domain and root controller-manager interfaces, rather than the future /radscout namespace.
 
 ## Logical architecture
 

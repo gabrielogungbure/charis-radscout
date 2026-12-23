@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.2 development — paused Gazebo import.** The v0.1 twelve-joint description is accepted and unchanged. This feature branch adds a lightweight physics world and paused model import with an explicit Gazebo GUI layout. See the [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md). Actuator controllers, balance, contact dynamics and locomotion remain unverified. See the [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) for local acceptance.
+**v0.3 development — fixed-base simulated joint control.** The v0.2 paused-import checkpoint passed CI and local GUI inspection. This branch adds a permanently anchored simulation fixture for twelve-joint position control and feedback; see the [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md). Standing balance, dynamic contacts and locomotion remain unverified.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 
@@ -68,7 +68,7 @@ LICENSE             MIT licence
 python3 -m unittest discover -s tests -v
 ```
 
-The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. Dynamic simulation and locomotion remain later tests.
+The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. The [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md) introduces bounded joint motion with a fixed chassis. Free-standing simulation and locomotion remain later tests.
 
 ## Safety and scope
 
