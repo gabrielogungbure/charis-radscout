@@ -64,3 +64,11 @@ terrain, recovery or gait dynamics. No locomotion or physical deployment
 readiness is claimed. These bounds are provisional research acceptance
 criteria, not safety-rated limits. After local acceptance, begin analytic
 inverse kinematics and supported slow-gait development in v0.4.
+
+## Acceptance record
+
+CI run [51449047612](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51449047612)
+passed all three independent 60-second trials and the aggregate check.
+The owner subsequently reported that the local repeatability tests passed.
+The local numeric logs were not supplied; acceptance is based on the owner's
+report, not independently measured local metrics.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.4.1 supported crawl rehearsal
+
+- Recorded owner-reported acceptance and CI evidence for three 60-second standing trials.
+- Added URDF-derived analytical FK/IK, bounded two-cycle crawl trajectory planning, measured trajectory feedback and FK-estimated foot tracking reports.
+- Added offline regressions and a fixed-base Gazebo rehearsal workflow. Free walking is not implemented by this checkpoint.
+
 ## Unreleased — v0.3 stationary standing repeatability
 
 - Recorded owner acceptance of the ten-second unsupported standing trial.

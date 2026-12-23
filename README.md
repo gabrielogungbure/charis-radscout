@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.3 development — stationary standing repeatability.** Fixed-base control and the ten-second unsupported standing trial passed CI and owner validation. This branch introduces [three independent 60-second standing trials](docs/STANDING_REPEATABILITY_CHECKPOINT.md) with sampled stability, contact-window and performance evidence. Walking and robust dynamic balance remain later gates.
+**v0.4.1 development — analytical IK and supported crawl rehearsal.** The v0.3 [three-trial stationary standing checkpoint](docs/STANDING_REPEATABILITY_CHECKPOINT.md) passed CI and the owner reported local acceptance. This branch introduces an analytical leg solver and [fixed-base crawl rehearsal](docs/CRAWL_REHEARSAL_CHECKPOINT.md) with measured joint-feedback evidence. Unsupported walking and robust dynamic balance remain later gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 
@@ -35,7 +35,7 @@ The project starts with CPU/integrated-graphics-compatible experiments and verif
 | v0.1 | ROS 2 workspace and original quadruped description |
 | v0.2 | Gazebo world and verified robot spawning |
 | v0.3 | Controllers and repeatable standing stability |
-| v0.4 | Stable walking and stopping |
+| v0.4 | Analytical IK, supported rehearsal, stable walking and stopping |
 | v0.5 | Sensor integration and TF |
 | v0.6 | Mapping and navigation |
 | v0.7 | Synthetic survey and inspection data |
@@ -68,7 +68,7 @@ LICENSE             MIT licence
 python3 -m unittest discover -s tests -v
 ```
 
-The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. The [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md) introduces bounded joint motion with a fixed chassis. Free-standing simulation and locomotion remain later tests.
+The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. The [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md) introduces bounded joint motion with a fixed chassis. The [standing repeatability checkpoint](docs/STANDING_REPEATABILITY_CHECKPOINT.md) is accepted; the [crawl rehearsal checkpoint](docs/CRAWL_REHEARSAL_CHECKPOINT.md) is next. Free walking remains a later test.
 
 ## Safety and scope
 
