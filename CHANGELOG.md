@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — v0.2 paused Gazebo import
+
+- Added a minimal gravity/contact world, paused spawn launch, Gazebo SDFormat import checks, model-presence and pause validation, and headless CI.
+- Model remains unactuated; do not unpause until controller initialisation is reviewed.
+
 ## v0.1 — 12-DOF description baseline
 
 - Replicated the leg macro at the four corners with mirrored lateral offsets and documented nominal joint positions.

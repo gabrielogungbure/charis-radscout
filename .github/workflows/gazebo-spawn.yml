@@ -1,0 +1,83 @@
+name: Gazebo Harmonic paused import
+on:
+  push:
+    branches: [main, 'feat/v0.2-gazebo-spawn']
+    paths:
+      - 'src/radscout_gazebo/**'
+      - 'src/radscout_description/**'
+      - 'scripts/check_gazebo_spawn.sh'
+      - 'tests/**'
+      - '.github/workflows/gazebo-spawn.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/radscout_gazebo/**'
+      - 'src/radscout_description/**'
+      - 'scripts/check_gazebo_spawn.sh'
+      - 'tests/**'
+      - '.github/workflows/gazebo-spawn.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  spawn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ros:jazzy-ros-base-noble
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install minimal Jazzy and Harmonic tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates \
+            ros-jazzy-ament-cmake ros-jazzy-xacro liburdfdom-tools python3-colcon-common-extensions \
+            ros-jazzy-ros-gz-sim ros-jazzy-gz-tools-vendor ros-jazzy-gz-sim-vendor ros-jazzy-sdformat-vendor
+      - name: Retrieve exact triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
+          test -f src/radscout_gazebo/package.xml
+      - name: Run offline verification
+        run: /usr/bin/python3 -B -m unittest discover -s tests -v
+      - name: Build both ROS packages
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install --packages-select radscout_description radscout_gazebo
+      - name: Validate URDF and SDFormat import
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          xacro "$(ros2 pkg prefix --share radscout_description)/urdf/radscout.urdf.xacro" -o "$work/quad.urdf"
+          check_urdf "$work/quad.urdf"
+          python3 tests/validate_expanded_description.py "$work/quad.urdf"
+          gz sdf -p "$work/quad.urdf" > "$work/quad.sdf"
+          python3 tests/validate_gazebo_import.py "$work/quad.sdf"
+          gz sdf -k "$(ros2 pkg prefix --share radscout_gazebo)/worlds/baseline.sdf"
+      - name: Verify live headless paused import
+        run: bash scripts/check_gazebo_spawn.sh
+      - name: Preserve spawn diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radscout-spawn-logs
+          path: log/
+          if-no-files-found: ignore
+          retention-days: 14

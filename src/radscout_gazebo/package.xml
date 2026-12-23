@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>radscout_gazebo</name>
+  <version>0.2.0</version>
+  <description>Minimal paused Gazebo Harmonic import and model verification for RadScout.</description>
+  <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>gz_sim_vendor</exec_depend>
+  <exec_depend>gz_tools_vendor</exec_depend>
+  <exec_depend>radscout_description</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
