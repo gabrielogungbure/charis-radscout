@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased — foundation restart
+## Unreleased — v0.1 chassis checkpoint
+
+- Added the first description-only ament_cmake package, original chassis Xacro, RViz display launch and source/expanded-URDF checks.
+- Chassis visualisation must be verified locally; no legs, physics, controllers or sensors are implemented.
+
+## Foundation restart
 
 - Preserved the earlier prototype on the `archive/v0.1-prototype` branch.
 - Established a staged charter, architecture, reference environment checklist, development roadmap and verification procedure.

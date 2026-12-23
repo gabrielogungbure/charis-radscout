@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="radscout">
+
+  <!-- Original initial research chassis; dimensions in metres, mass in kg.
+       These are provisional design assumptions, not measured hardware data. -->
+  <xacro:property name="body_length" value="0.48"/>
+  <xacro:property name="body_width" value="0.24"/>
+  <xacro:property name="body_height" value="0.12"/>
+  <xacro:property name="body_mass" value="5.0"/>
+
+  <material name="radscout_graphite">
+    <color rgba="0.16 0.22 0.27 1.0"/>
+  </material>
+
+  <!-- The massless reference frame avoids assigning inertia to the KDL root.
+       The actual body geometry and mass are attached at its origin. -->
+  <link name="base_link"/>
+
+  <link name="body_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+      <material name="radscout_graphite"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="${body_mass}"/>
+      <!-- Analytic inertia tensor of a uniform rectangular solid about its COM. -->
+      <inertia
+        ixx="${body_mass*(body_width**2+body_height**2)/12}"
+        ixy="0" ixz="0"
+        iyy="${body_mass*(body_length**2+body_height**2)/12}"
+        iyz="0"
+        izz="${body_mass*(body_length**2+body_width**2)/12}"/>
+    </inertial>
+  </link>
+
+  <joint name="body_fixed_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="body_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- No legs, actuated joints, controllers, sensors or Gazebo plugins yet. -->
+</robot>

@@ -1,0 +1,65 @@
+name: ROS 2 description checks
+on:
+  push:
+    branches: [main, 'feat/v0.1-description']
+    paths:
+      - 'src/radscout_description/**'
+      - 'tests/**'
+      - '.github/workflows/description.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/radscout_description/**'
+      - 'tests/**'
+      - '.github/workflows/description.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  description:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ros:jazzy-ros-base-noble
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install minimal build and validation tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates \
+            ros-jazzy-ament-cmake ros-jazzy-xacro liburdfdom-tools python3-colcon-common-extensions
+      - name: Retrieve exact triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
+          test -f src/radscout_description/package.xml
+      - name: Verify foundation and description sources
+        run: /usr/bin/python3 -B -m unittest discover -s tests -v
+      - name: Build description package
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install --packages-select radscout_description
+      - name: Expand and validate installed URDF
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          file="$(mktemp --suffix=.urdf)"
+          trap 'rm -f "$file"' EXIT
+          xacro "$(ros2 pkg prefix --share radscout_description)/urdf/radscout.urdf.xacro" -o "$file"
+          check_urdf "$file"
+          python3 tests/validate_expanded_description.py "$file"
