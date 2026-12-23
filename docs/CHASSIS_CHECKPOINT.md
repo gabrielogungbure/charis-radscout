@@ -1,4 +1,14 @@
-# v0.1 checkpoint 1 — Chassis description
+# v0.1 checkpoint 1 — Chassis description (accepted)
+
+**Evidence:** the owner supplied an RViz screenshot on 23 December 2026
+showing the expected rectangular chassis and Global Status: OK. The matching
+[checkpoint commit](https://github.com/gabrielogungbure/charis-radscout/tree/a50783053107396c67210b4f75a888f035ab7f65e5b066db09390ed5425e40ce)
+and [successful CI run](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51414466561)
+preserve the original model and automated validation evidence. The screenshot
+is visual evidence, not a measured performance benchmark or a physics test.
+
+The instructions below apply to the chassis checkpoint commit only. Subsequent
+work is documented in the [first-leg checkpoint](FIRST_LEG_CHECKPOINT.md).
 
 This is a deliberately small, original model to establish the ROS package,
 Xacro expansion, installed resources and RViz workflow. The feature branch

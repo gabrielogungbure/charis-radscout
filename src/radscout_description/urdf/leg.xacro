@@ -1,0 +1,88 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Reusable original leg geometry. SI units, provisional parameters. -->
+  <xacro:macro name="leg_box" params="length width height mass cx cy cz material">
+    <visual>
+      <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${width} ${height}"/></geometry>
+      <material name="${material}"/>
+    </visual>
+    <collision>
+      <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${width} ${height}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*(width**2+height**2)/12}" ixy="0" ixz="0"
+               iyy="${mass*(length**2+height**2)/12}" iyz="0"
+               izz="${mass*(length**2+width**2)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="radscout_leg" params="prefix mount_x mount_y side">
+    <xacro:property name="upper_length" value="0.20"/>
+    <xacro:property name="lower_length" value="0.20"/>
+    <xacro:property name="hip_offset" value="0.06"/>
+    <xacro:property name="foot_radius" value="0.028"/>
+    <xacro:property name="foot_mass" value="0.08"/>
+
+    <!-- Hip abduction/adduction (roll around the forward X-axis). -->
+    <link name="${prefix}_hip_link">
+      <xacro:leg_box length="0.068" width="0.070" height="0.065" mass="0.32"
+        cx="0" cy="${side*hip_offset/2}" cz="0" material="radscout_amber"/>
+    </link>
+    <joint name="${prefix}_hip_roll_joint" type="revolute">
+      <parent link="body_link"/><child link="${prefix}_hip_link"/>
+      <origin xyz="${mount_x} ${mount_y} 0" rpy="0 0 0"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="-0.55" upper="0.55" effort="20" velocity="3.0"/>
+      <dynamics damping="0.15" friction="0.02"/>
+    </joint>
+
+    <!-- Hip flexion/extension (pitch about local +Y). -->
+    <link name="${prefix}_thigh_link">
+      <xacro:leg_box length="0.050" width="0.045" height="${upper_length}" mass="0.60"
+        cx="0" cy="0" cz="${-upper_length/2}" material="radscout_silver"/>
+    </link>
+    <joint name="${prefix}_hip_pitch_joint" type="revolute">
+      <parent link="${prefix}_hip_link"/><child link="${prefix}_thigh_link"/>
+      <origin xyz="0 ${side*hip_offset} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-1.20" upper="1.00" effort="30" velocity="3.0"/>
+      <dynamics damping="0.18" friction="0.02"/>
+    </joint>
+
+    <!-- Knee flexion/extension about local +Y. -->
+    <link name="${prefix}_shank_link">
+      <xacro:leg_box length="0.038" width="0.038" height="${lower_length}" mass="0.36"
+        cx="0" cy="0" cz="${-lower_length/2}" material="radscout_graphite"/>
+    </link>
+    <joint name="${prefix}_knee_joint" type="revolute">
+      <parent link="${prefix}_thigh_link"/><child link="${prefix}_shank_link"/>
+      <origin xyz="0 0 ${-upper_length}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="0.05" upper="2.20" effort="30" velocity="3.0"/>
+      <dynamics damping="0.18" friction="0.02"/>
+    </joint>
+
+    <!-- A fixed spherical foot provides a contact geometry for future simulation. -->
+    <link name="${prefix}_foot_link">
+      <visual>
+        <geometry><sphere radius="${foot_radius}"/></geometry>
+        <material name="radscout_rubber"/>
+      </visual>
+      <collision><geometry><sphere radius="${foot_radius}"/></geometry></collision>
+      <inertial>
+        <mass value="${foot_mass}"/>
+        <inertia ixx="${2*foot_mass*foot_radius**2/5}" ixy="0" ixz="0"
+                 iyy="${2*foot_mass*foot_radius**2/5}" iyz="0"
+                 izz="${2*foot_mass*foot_radius**2/5}"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}_foot_fixed_joint" type="fixed">
+      <parent link="${prefix}_shank_link"/><child link="${prefix}_foot_link"/>
+      <origin xyz="0 0 ${-lower_length}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+</robot>

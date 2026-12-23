@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.1 development — chassis checkpoint.** This feature branch introduces the first ROS 2 package and body-only URDF/Xacro model. It is not a completed quadruped, Gazebo world or locomotion controller. See the [chassis checkpoint](docs/CHASSIS_CHECKPOINT.md) for local build and RViz acceptance.
+**v0.1 development — first articulated leg.** The chassis checkpoint passed CI and was visualised in RViz. This feature branch now introduces the front-left three-joint leg and a joint-state slider GUI. It is not a completed quadruped, Gazebo world or locomotion controller. See the [first-leg checkpoint](docs/FIRST_LEG_CHECKPOINT.md) for local acceptance.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 
@@ -68,7 +68,7 @@ LICENSE             MIT licence
 python3 -m unittest discover -s tests -v
 ```
 
-The offline checks verify the project foundation and description source. The [chassis checkpoint](docs/CHASSIS_CHECKPOINT.md) describes the one-package ROS build and RViz validation. Dynamic simulation and locomotion are later milestones.
+The offline checks verify the project foundation and description source. The [first-leg checkpoint](docs/FIRST_LEG_CHECKPOINT.md) describes the one-package ROS build and RViz validation. Dynamic simulation and locomotion are later milestones.
 
 ## Safety and scope
 

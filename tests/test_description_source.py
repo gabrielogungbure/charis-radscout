@@ -1,4 +1,4 @@
-"""ROS-independent checks for the first description package's source files."""
+"""ROS-independent checks for the single-leg description package's source files."""
 from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
@@ -14,7 +14,7 @@ class DescriptionSourceTests(unittest.TestCase):
         self.assertEqual(package.findtext("license"), "MIT")
         self.assertEqual(package.findtext("export/build_type"), "ament_cmake")
         declared = {item.text for item in package.findall("exec_depend")}
-        self.assertTrue({"xacro", "robot_state_publisher", "rviz2", "launch_ros"} <= declared)
+        self.assertTrue({"xacro", "robot_state_publisher", "rviz2", "launch_ros", "joint_state_publisher_gui"} <= declared)
 
     def test_xacro_source_is_well_formed(self):
         robot = ET.parse(PACKAGE / "urdf/radscout.urdf.xacro").getroot()
@@ -23,10 +23,17 @@ class DescriptionSourceTests(unittest.TestCase):
         self.assertIsNotNone(robot.find("link[@name='base_link']"))
         self.assertIsNotNone(robot.find("link[@name='body_link']/inertial"))
         self.assertIsNotNone(robot.find("joint[@name='body_fixed_joint']"))
+        ns = {"xacro": "http://www.ros.org/wiki/xacro"}
+        leg_calls = robot.findall("xacro:radscout_leg", ns)
+        self.assertEqual(len(leg_calls), 1)
+        self.assertEqual(leg_calls[0].get("prefix"), "fl")
+        macro = ET.parse(PACKAGE / "urdf/leg.xacro").getroot()
+        self.assertIsNotNone(macro.find("xacro:macro[@name='radscout_leg']", ns))
 
     def test_install_resources_exist(self):
         for name in (
             "urdf/radscout.urdf.xacro",
+            "urdf/leg.xacro",
             "launch/display.launch.py",
             "rviz/description.rviz",
         ):
