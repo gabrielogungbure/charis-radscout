@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.3 development — supported-release standing experiment.** Fixed-base twelve-joint control passed CI and owner validation. This branch adds a [short standing trial](docs/STANDING_CHECKPOINT.md) under gravity, starting with detachable support and four individual contact observations. The three 60-second stability trials, robust balance and locomotion remain later acceptance gates.
+**v0.3 development — stationary standing repeatability.** Fixed-base control and the ten-second unsupported standing trial passed CI and owner validation. This branch introduces [three independent 60-second standing trials](docs/STANDING_REPEATABILITY_CHECKPOINT.md) with sampled stability, contact-window and performance evidence. Walking and robust dynamic balance remain later gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

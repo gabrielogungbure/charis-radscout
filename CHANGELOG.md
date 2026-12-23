@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.3 stationary standing repeatability
+
+- Recorded owner acceptance of the ten-second unsupported standing trial.
+- Added three fresh 60-second trials, initial/midpoint/final contact windows, pose sampling coverage and per-trial CPU/RAM/real-time diagnostics with CSV and JSON evidence.
+- Introduced separate CI trials and aggregated repeatability verification.
+
 ## Unreleased — v0.3 supported-release standing trial
 
 - Recorded owner acceptance of the fixed-base twelve-joint control experiment.

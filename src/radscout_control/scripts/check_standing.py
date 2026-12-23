@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Release the simulated support once; evaluate a short, stationary standing trial."""
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import json
 import math
 import os
 from pathlib import Path
+import platform
 import subprocess
 import time
 
@@ -14,8 +16,8 @@ import rclpy
 from build_fixture import JOINTS, parse_model_pose
 from build_standing import WORLD, HEIGHT, LEGS, RELEASE, resolve_contact_topics
 from check_fixture import FixtureCheck
+from standing_metrics import StandingRecorder
 
-TRIAL_SECONDS = 10.0
 SETTLE_SECONDS = 2.0
 
 
@@ -70,37 +72,65 @@ def sample(node, nominal, last_stamp):
     return stamp, xyz, rpy, error
 
 
-def monitor(node, nominal, seconds, accepted=False):
+def monitor(node, nominal, seconds, accepted=False, report_dir=None):
     _, start = node.fresh_state()
+    start_wall = time.monotonic()
     stamp = start
-    wall_deadline = time.monotonic() + 100
-    samples = []
-    while (stamp - start) / 1e9 < seconds:
-        if time.monotonic() > wall_deadline:
-            raise RuntimeError("Simulation-time observation deadline exceeded")
-        stamp, xyz, rpy, error = sample(node, nominal, stamp)
-        if accepted:
-            # After release the chassis must be close to the kinematic nominal
-            # standing height (~0.359 m), not the elevated support height.
-            if not .30 <= xyz[2] <= .40:
-                raise RuntimeError(f"Standing height outside [0.30,0.40] m: {xyz[2]:.3f}")
-            if max(abs(rpy[0]), abs(rpy[1])) > .12 or math.hypot(xyz[0], xyz[1]) > .08 or error > .12:
-                raise RuntimeError(f"Standing acceptance limit exceeded: {xyz}, {rpy}, error={error:.3f}")
-        samples.append((xyz, rpy, error))
-    if accepted:
-        if len(samples) < 8:
-            raise RuntimeError(f"Insufficient pose observations: {len(samples)}")
-        zs = [s[0][2] for s in samples]
-        attitude = max(max(abs(s[1][0]), abs(s[1][1])) for s in samples)
-        drift = max(math.hypot(s[0][0], s[0][1]) for s in samples)
-        error = max(s[2] for s in samples)
-        print(f"PASS: {seconds:.0f} simulated seconds; {len(samples)} pose observations.", flush=True)
-        print(f"METRICS: body height={min(zs):.4f}..{max(zs):.4f} m; "
-              f"max roll/pitch={attitude:.4f} rad; max XY drift={drift:.4f} m; "
-              f"max joint error={error:.4f} rad.", flush=True)
+    wall_deadline = start_wall + max(100, 5 * seconds + 30)
+    recorder = StandingRecorder(seconds, report_dir) if accepted else None
+    mid_future = None
+    # Check halfway contact evidence concurrently, so pose observations
+    # continue during the contact sampling window.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        while (stamp - start) / 1e9 < seconds:
+            if time.monotonic() > wall_deadline:
+                raise RuntimeError("Simulation-time observation deadline exceeded")
+            stamp, xyz, rpy, error = sample(node, nominal, stamp)
+            elapsed = (stamp - start) / 1e9
+            if accepted:
+                recorder.record(elapsed, time.monotonic() - start_wall, xyz, rpy, error)
+                if not .30 <= xyz[2] <= .40:
+                    raise RuntimeError(f"Standing height outside [0.30,0.40] m: {xyz[2]:.3f}")
+                if max(map(abs, rpy)) > .12 or math.hypot(xyz[0], xyz[1]) > .08 or error > .12:
+                    raise RuntimeError(f"Standing acceptance limit exceeded: {xyz}, {rpy}, error={error:.3f}")
+                if seconds == 60 and elapsed >= seconds / 2 and mid_future is None:
+                    print("Midpoint contact window.", flush=True)
+                    mid_future = pool.submit(verify_feet)
+                if mid_future is not None and mid_future.done():
+                    mid_future.result()   # fail if any foot-contact check failed
+        if not accepted:
+            return None
+        if seconds == 60:
+            if mid_future is None:
+                raise RuntimeError("Midpoint contact observation missing")
+            if not mid_future.done():
+                # Contact evidence must complete inside the observation window.
+                raise RuntimeError("Midpoint contact observation exceeded standing window")
+            mid_future.result()
+        summary = recorder.summary()
+    print(f"PASS: {seconds:.0f} simulated seconds; {summary['pose_observations']} pose observations.", flush=True)
+    print(f"METRICS: body height={summary['min_height_m']:.4f}..{summary['max_height_m']:.4f} m; "
+          f"max roll/pitch={summary['max_roll_pitch_rad']:.4f} rad; "
+          f"max XY drift={summary['max_xy_drift_m']:.4f} m; "
+          f"max joint error={summary['max_joint_error_rad']:.4f} rad.", flush=True)
+    print(f"PERFORMANCE: observed RTF={summary['observed_realtime_factor']:.3f}; "
+          f"wall={summary['wall_seconds']:.2f} s; max sampling gap={summary['max_sample_gap_sim_s']:.3f} sim s.",
+          flush=True)
+    return summary
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--duration", type=int, choices=(10, 60), default=10)
+    parser.add_argument("--report-dir", type=Path)
+    args = parser.parse_args()
+    if args.duration == 60 and args.report_dir is None:
+        parser.error("60-second trial requires --report-dir for reproducible evidence")
+    if args.report_dir is not None:
+        args.report_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("samples.csv", "summary.json", "failure.json"):
+            if (args.report_dir / name).exists():
+                parser.error(f"Report already exists: {args.report_dir / name}")
     if os.environ.get("ROS_DOMAIN_ID") != "78" or os.environ.get("GZ_PARTITION") != WORLD:
         raise SystemExit("Refusing release: use the dedicated standing environment.")
     end = time.monotonic() + 90
@@ -140,12 +170,24 @@ def main():
         if not .30 <= xyz[2] <= .40:
             raise RuntimeError(f"Robot has not reached unsupported standing height: {xyz[2]:.4f}")
         verify_feet()
-        monitor(node, nominal, TRIAL_SECONDS, accepted=True)
+        summary = monitor(node, nominal, args.duration, accepted=True, report_dir=args.report_dir)
         verify_feet()
-        print("PASS: RadScout unassisted short standing trial.", flush=True)
+        summary.update({
+            "status": "pass",
+            "contact_windows": ["start", "midpoint", "end"] if args.duration == 60 else ["start", "end"],
+            "feet_contact_observed": list(LEGS),
+            "platform": platform.platform(),
+            "visible_logical_cpus": os.cpu_count(),
+        })
+        if args.report_dir is not None:
+            (args.report_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+        marker = "short standing trial" if args.duration == 10 else "60-second standing trial"
+        print(f"PASS: RadScout unassisted {marker}.", flush=True)
         return 0
     except (RuntimeError, subprocess.SubprocessError, ValueError) as exc:
         print(f"FAIL: {exc}", flush=True)
+        if args.report_dir is not None:
+            (args.report_dir / "failure.json").write_text(json.dumps({"status": "fail", "reason": str(exc)}) + "\n")
         if released:
             # This is a simulation pause on failure, not a hardware stop.
             try:
