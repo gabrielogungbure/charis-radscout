@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -81,6 +82,24 @@ def build_fixture_world(source_world, converted):
     # is the installed SDFormat's preferred version.
     source_world.set("version", converted.get("version", source_world.get("version")))
     return source_world
+
+
+
+def parse_fixture_pose(output):
+    """Validate the live gz model pose in both whitespace and pipe formats."""
+    clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+    if f"world [{WORLD}]" not in clean or "- Name: radscout" not in clean or "Pose" not in clean:
+        raise ValueError(f"Fixture world or model pose missing: {clean}")
+    tail = clean.split("Pose", 1)[1]
+    rows = re.findall(r"(?m)^\s*\[([^\[\]\n]+)\]\s*$", tail)
+    if len(rows) != 2:
+        raise ValueError(f"Unrecognised Gazebo model pose: {clean}")
+    position, attitude = ([float(v) for v in row.replace("|", " ").split()] for row in rows)
+    if len(position) != 3 or len(attitude) != 3 or not all(map(math.isfinite, position + attitude)):
+        raise ValueError(f"Invalid Gazebo pose values: {clean}")
+    if max(abs(a-b) for a,b in zip(position, (0., 0., HEIGHT))) > .02 or max(map(abs, attitude)) > .03:
+        raise ValueError(f"Fixture body not anchored: position={position}, attitude={attitude}")
+    return position, attitude
 
 
 def main():

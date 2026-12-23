@@ -76,3 +76,20 @@ class FixtureSourceTests(unittest.TestCase):
                  if line.strip().startswith("- ") and line.strip().endswith("_joint")]
         self.assertEqual(names, list(builder.JOINTS))
         self.assertIn("joint_trajectory_controller/JointTrajectoryController", yaml_text)
+
+
+    def test_harmonic_pose_format_and_anchor(self):
+        message = ("Requesting state for world [radscout_fixture]...\n"
+                   "Model: [8]\n  - Name: radscout\n"
+                   "  - Pose [ XYZ (m) ] [ RPY (rad) ]:\n"
+                   "    [0.000000 0.000000 0.600000]\n"
+                   "    [0.000000 -0.000000 0.000000]\n")
+        self.assertEqual(builder.parse_fixture_pose(message)[0], [0., 0., .6])
+        pipes = message.replace("0.000000 0.000000 0.600000", "0.000000 | 0.000000 | 0.600000")
+        self.assertEqual(builder.parse_fixture_pose(pipes)[0], [0., 0., .6])
+        for bad in [message.replace("0.600000", "0.400000"),
+                    message.replace("0.600000", "nan"),
+                    message.replace("radscout_fixture", "other_world"),
+                    message.replace("- Name: radscout", "- Name: other_robot")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                builder.parse_fixture_pose(bad)

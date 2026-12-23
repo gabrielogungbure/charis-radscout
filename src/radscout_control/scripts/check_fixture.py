@@ -4,7 +4,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import subprocess
 import time
 
@@ -21,7 +20,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
 
-from build_fixture import JOINTS, HEIGHT, WORLD
+from build_fixture import JOINTS, WORLD, parse_fixture_pose
 
 
 class FixtureCheck(Node):
@@ -118,15 +117,7 @@ def verify_anchor():
     # CLI pose read is independent of ROS joint-state reports.
     result = subprocess.run(["gz", "model", "-m", "radscout", "--pose"], capture_output=True,
                             text=True, timeout=12, check=True)
-    if f"world [{WORLD}]" not in result.stdout or "Pose" not in result.stdout:
-        raise RuntimeError(f"Fixture world or pose missing: {result.stdout}")
-    tail = result.stdout.split("Pose", 1)[1]
-    rows = re.findall(r"\[\s*([-+\deE.]+)\s*\|\s*([-+\deE.]+)\s*\|\s*([-+\deE.]+)\s*\]", tail)
-    if len(rows) < 2:
-        raise RuntimeError(f"Unrecognised Gazebo model pose: {result.stdout}")
-    position, attitude = (list(map(float, row)) for row in rows[:2])
-    if max(abs(a-b) for a,b in zip(position, (0., 0., HEIGHT))) > .02 or max(map(abs, attitude)) > .03:
-        raise RuntimeError(f"Fixture body not anchored: position={position}, attitude={attitude}")
+    parse_fixture_pose(result.stdout)
 
 
 def main():
