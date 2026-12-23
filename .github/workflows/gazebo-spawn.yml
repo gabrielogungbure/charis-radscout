@@ -36,6 +36,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends curl ca-certificates \
             ros-jazzy-ament-cmake ros-jazzy-xacro liburdfdom-tools python3-colcon-common-extensions \
+            xvfb xauth libgl1-mesa-dri libegl-mesa0 \
             ros-jazzy-ros-gz-sim ros-jazzy-gz-tools-vendor ros-jazzy-gz-sim-vendor ros-jazzy-sdformat-vendor
       - name: Retrieve exact triggering commit
         env:
@@ -73,6 +74,16 @@ jobs:
           gz sdf -k "$(ros2 pkg prefix --share radscout_gazebo)/worlds/baseline.sdf"
       - name: Verify live headless paused import
         run: bash scripts/check_gazebo_spawn.sh
+      - name: Verify GUI plugin loading with an empty saved layout
+        run: |
+          set -eo pipefail
+          # Isolated CI-only home simulates a machine with no saved display plugins.
+          export HOME="$(mktemp -d)"
+          trap 'rm -rf "$HOME"' EXIT
+          mkdir -p "$HOME/.gz/sim/8"
+          printf '<window/>\n' > "$HOME/.gz/sim/8/gui.config"
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb
+          xvfb-run -a -s "-screen 0 1280x800x24" bash scripts/check_gazebo_spawn.sh gui
       - name: Preserve spawn diagnostics
         if: always()
         uses: actions/upload-artifact@v4

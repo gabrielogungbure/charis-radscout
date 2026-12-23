@@ -23,6 +23,18 @@ class GazeboSourceTests(unittest.TestCase):
         self.assertFalse(world.findall(".//include"), "No external model downloads")
         self.assertFalse(world.findall(".//sensor"), "No rendering sensors in import gate")
 
+    def test_gui_defined_independently_of_local_preferences(self):
+        world = ET.parse(PKG / "worlds/baseline.sdf").getroot().find("world")
+        gui = world.find("gui")
+        self.assertIsNotNone(gui)
+        plugins = {p.get("filename"): p for p in gui.findall("plugin")}
+        self.assertEqual(set(plugins), {
+            "MinimalScene", "GzSceneManager", "InteractiveViewControl", "EntityTree",
+        })
+        self.assertEqual(plugins["MinimalScene"].findtext("engine"), "ogre2")
+        self.assertEqual(len(plugins["MinimalScene"].findtext("camera_pose").split()), 6)
+        self.assertNotIn("WorldControl", plugins, "No motion controls during import gate")
+
     def test_package_and_resources(self):
         package = ET.parse(PKG / "package.xml").getroot()
         self.assertEqual(package.findtext("name"), "radscout_gazebo")

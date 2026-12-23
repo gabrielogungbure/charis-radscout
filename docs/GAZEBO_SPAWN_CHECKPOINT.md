@@ -14,7 +14,12 @@ The world is deliberately paused: we have not designed or activated actuators.
 - ROS launch starts the world without the run flag and assigns an isolated
   Gazebo partition. A bounded spawner checks paused statistics, imports
   RadScout at a conservative z=0.48 m, and checks entity presence and pause.
-- Headless CI verifies the same launch without rendering sensors.
+- The world explicitly loads a 3D viewport, scene manager, camera controls
+  and entity tree. This bypasses an empty saved Gazebo GUI layout without
+  editing personal preferences. The GUI deliberately omits motion controls.
+- CI checks headless import and attempts GUI plugin loading in a virtual
+  display with an empty saved layout. Actual desktop rendering and camera
+  framing must still be checked locally.
 
 This is not a standing model. Gazebo import does not initialise the twelve
 joints to the artificial RViz nominal pose; some knees may start at the
@@ -43,7 +48,8 @@ ros2 launch radscout_gazebo baseline.launch.py
 Expect Gazebo to open the flat world and the import process to report
 `PASS: RadScout entity present in paused baseline world.` The entity tree
 should contain `ground` and `radscout`. If the robot is hard to see, select
-it in the entity tree and adjust the camera. **Leave the Play button untouched.**
+it in the entity tree and adjust the camera. **Keep physics paused.** The
+project GUI omits the Play button intentionally.
 No motion is required for this checkpoint.
 
 In a second terminal (optional):
@@ -57,6 +63,10 @@ gz topic --echo --topic /world/radscout_baseline/stats -n 1
 
 Check the two entities and `paused: true`. Send a screenshot of the world
 and model plus terminal error/output if import does not succeed.
+
+If the interface is still blank, check the terminal for GUI plugin or
+rendering errors and run the second-terminal entity check above. Do not
+delete or reset your global Gazebo preferences.
 
 For a headless equivalent after the build, run
 `bash scripts/check_gazebo_spawn.sh`. Exit the GUI launch with Ctrl+C. Do not

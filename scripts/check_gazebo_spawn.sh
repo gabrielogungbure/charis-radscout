@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless paused-import acceptance; never unpauses or commands motion.
+# Paused-import acceptance (headless or GUI); never unpauses or commands motion.
 set -eo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -8,7 +8,13 @@ source install/setup.bash
 export ROS_DOMAIN_ID=76
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export GZ_PARTITION="radscout_spawn_ci_$$"
-OUT="$ROOT/log/radscout-spawn"
+MODE="${1:-headless}"
+case "$MODE" in
+    headless) GUI=false;;
+    gui) GUI=true;;
+    *) echo "Usage: $0 [headless|gui]" >&2; exit 2;;
+esac
+OUT="$ROOT/log/radscout-spawn-$MODE"
 mkdir -p "$OUT"
 PID=""
 cleanup() {
@@ -31,12 +37,32 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid ros2 launch radscout_gazebo baseline.launch.py gui:=false partition:="$GZ_PARTITION" >"$OUT/launch.log" 2>&1 &
+setsid ros2 launch radscout_gazebo baseline.launch.py gui:="$GUI" partition:="$GZ_PARTITION" >"$OUT/launch.log" 2>&1 &
 PID=$!
 for _ in {1..180}; do
     if grep -Fq 'PASS: RadScout entity present in paused baseline world.' "$OUT/launch.log"; then
         kill -0 "$PID"
-        echo 'PASS: headless launch imported RadScout and confirmed paused statistics.'
+        if [ "$MODE" = gui ]; then
+            # Loading the window alone does not prove a viewport was added.
+            ready=true
+            for plugin in MinimalScene GzSceneManager InteractiveViewControl EntityTree; do
+                if ! grep -Fq "Loaded plugin [$plugin]" "$OUT/launch.log"; then
+                    ready=false
+                    break
+                fi
+            done
+            if [ "$ready" = false ]; then
+                sleep 1
+                continue
+            fi
+            sleep 5
+            kill -0 "$PID"
+            timeout 15s gz topic --echo --topic /world/radscout_baseline/stats -n 1 >"$OUT/stats.txt"
+            grep -Eq 'paused: true' "$OUT/stats.txt"
+            echo 'PASS: GUI plugins loaded and world remains paused.'
+        else
+            echo 'PASS: headless launch imported RadScout and confirmed paused statistics.'
+        fi
         exit 0
     fi
     if ! kill -0 "$PID" 2>/dev/null; then
@@ -45,5 +71,5 @@ for _ in {1..180}; do
     fi
     sleep 1
 done
-echo 'FAIL: paused import exceeded acceptance deadline.'
+echo 'FAIL: paused import or GUI plugin loading exceeded acceptance deadline.'
 exit 1

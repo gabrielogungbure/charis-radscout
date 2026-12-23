@@ -3,6 +3,7 @@
 ## Unreleased — v0.2 paused Gazebo import
 
 - Added a minimal gravity/contact world, paused spawn launch, Gazebo SDFormat import checks, model-presence and pause validation, and headless CI.
+- Added an explicit Gazebo viewport and entity tree, with GUI plugin-load verification in CI; desktop visual acceptance remains required.
 - Model remains unactuated; do not unpause until controller initialisation is reviewed.
 
 ## v0.1 — 12-DOF description baseline
