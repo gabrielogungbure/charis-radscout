@@ -37,24 +37,21 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid ros2 launch radscout_gazebo baseline.launch.py gui:="$GUI" partition:="$GZ_PARTITION" >"$OUT/launch.log" 2>&1 &
+# Flush child output promptly so polling observes records before shutdown.
+export PYTHONUNBUFFERED=1
+setsid stdbuf -oL -eL ros2 launch radscout_gazebo baseline.launch.py gui:="$GUI" partition:="$GZ_PARTITION" >"$OUT/launch.log" 2>&1 &
 PID=$!
 for _ in {1..180}; do
     if grep -Fq 'PASS: RadScout entity present in paused baseline world.' "$OUT/launch.log"; then
         kill -0 "$PID"
         if [ "$MODE" = gui ]; then
             # Loading the window alone does not prove a viewport was added.
-            ready=true
-            for plugin in MinimalScene GzSceneManager InteractiveViewControl EntityTree; do
-                if ! grep -Fq "Loaded plugin [$plugin]" "$OUT/launch.log"; then
-                    ready=false
-                    break
-                fi
-            done
-            if [ "$ready" = false ]; then
+            # Gazebo may place ANSI colour sequences inside the plugin name.
+            if ! python3 "$ROOT/scripts/check_gui_log.py" "$OUT/launch.log" >"$OUT/gui-check.txt"; then
                 sleep 1
                 continue
             fi
+            cat "$OUT/gui-check.txt"
             sleep 5
             kill -0 "$PID"
             timeout 15s gz topic --echo --topic /world/radscout_baseline/stats -n 1 >"$OUT/stats.txt"
@@ -72,4 +69,7 @@ for _ in {1..180}; do
     sleep 1
 done
 echo 'FAIL: paused import or GUI plugin loading exceeded acceptance deadline.'
+if [ "$MODE" = gui ]; then
+    cat "$OUT/gui-check.txt" 2>/dev/null || true
+fi
 exit 1

@@ -18,8 +18,9 @@ The world is deliberately paused: we have not designed or activated actuators.
   and entity tree. This bypasses an empty saved Gazebo GUI layout without
   editing personal preferences. The GUI deliberately omits motion controls.
 - CI checks headless import and attempts GUI plugin loading in a virtual
-  display with an empty saved layout. Actual desktop rendering and camera
-  framing must still be checked locally.
+  display with an empty saved layout; successful plugin-load messages must
+  match whether or not they contain ANSI colour formatting. Desktop
+  rendering and camera framing are separate local visual checks.
 
 This is not a standing model. Gazebo import does not initialise the twelve
 joints to the artificial RViz nominal pose; some knees may start at the
@@ -71,6 +72,14 @@ delete or reset your global Gazebo preferences.
 For a headless equivalent after the build, run
 `bash scripts/check_gazebo_spawn.sh`. Exit the GUI launch with Ctrl+C. Do not
 run a second instance in the same Gazebo partition.
+
+## Desktop evidence
+
+On 23 December 2026, the project owner supplied a screenshot of the updated
+GUI showing RadScout, the collision ground, lighting and the entity tree.
+This confirms local visualisation and entity presence. It does not measure
+joint feedback, standing balance, dynamic contacts or locomotion. The owner
+may adjust the camera for a closer view; physics must stay paused.
 
 ## Gate
 
