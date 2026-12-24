@@ -6,7 +6,8 @@
 - Replace transient native detach publishing with a persistent supported Jazzy ROS-to-Gazebo Empty bridge.
 - Verify measured release, retry only from the supported pose, and require a continuous sampled nominal settling window, contacts and the existing stable hold before READY.
 - Preserve startup samples and concise measured failure details; no gait/physics/stance limit relaxation.
-- 115 offline tests pass; updated live CI and local GUI acceptance pending.
+- Correct invalid four-part package.xml version to 0.4.10; retain v0.4.9.1 checkpoint label. Add manifest version regression and ROS parser verification in CI.
+- 116 offline tests pass; corrected live CI and local GUI acceptance pending.
 
 ## Unreleased — v0.4.9 interactive teleoperation
 

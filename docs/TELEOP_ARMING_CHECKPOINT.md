@@ -37,7 +37,7 @@ unchanged.
 
 ## Verification
 
-115 offline tests pass, including delayed release, absent release,
+116 offline tests pass, including delayed release, absent release,
 slow simulation, non-nominal height, sparse pose sampling, tilt
 recovery, unsafe pose and command interlocks. The new live ROS/Gazebo
 CI checks actual settled startup and repeats the full original teleop
@@ -51,3 +51,14 @@ the full terminal line beginning FAIL plus
 `log/radscout-teleop/run-*/failure.json`. The startup trace in
 `arming.jsonl` contains measured height, attitude, joint error and
 detachment attempts. There is no automatic retry of gait commands.
+
+## Packaging correction
+
+The first v0.4.9.1 archive specified a four-component ROS package
+version (0.4.9.1), which ament/catkin_pkg rejects. Both CI builds and
+the owner build failed at manifest parsing. The project checkpoint
+label remains v0.4.9.1; the internal radscout_control manifest is
+now valid and monotonic at 0.4.10. The revised archive changes no
+motion or arming logic. A repository-wide three-component manifest
+regression test runs offline, and CI runs the ROS package parser
+before colcon. The corrected live acceptance remains pending.

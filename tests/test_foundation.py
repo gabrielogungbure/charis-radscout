@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import unittest
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,16 @@ class FoundationTests(unittest.TestCase):
                 path = ROOT / name
                 self.assertTrue(path.is_file(), f"Missing {name}")
                 self.assertTrue(path.read_text(encoding="utf-8").strip())
+
+    def test_ros_package_versions_are_three_component(self):
+        manifests = sorted((ROOT / "src").rglob("package.xml"))
+        self.assertTrue(manifests, "No ROS package manifests found")
+        for manifest in manifests:
+            with self.subTest(package=str(manifest.relative_to(ROOT))):
+                versions = ET.parse(manifest).getroot().findall("version")
+                self.assertEqual(len(versions), 1)
+                self.assertRegex(versions[0].text or "", r"\A[0-9]+\.[0-9]+\.[0-9]+\Z",
+                                 "ROS package.xml version must be MAJOR.MINOR.PATCH")
 
     def test_mit_license_retained(self):
         content = (ROOT / "LICENSE").read_text(encoding="utf-8")
