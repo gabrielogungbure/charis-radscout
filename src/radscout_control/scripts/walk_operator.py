@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -14,6 +15,7 @@ import xml.etree.ElementTree as ET
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.utilities import remove_ros_args
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path as RosPath
@@ -105,7 +107,7 @@ def main():
     p.add_argument("--auto-run",action="store_true",help="CI mode: request Run automatically")
     p.add_argument("--report-dir",type=Path)
     p.add_argument("--exit-on-complete",action="store_true",help="Exit after saving evidence (headless regression)")
-    args=p.parse_args()
+    args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the dedicated standing simulation environment.")
     parent=Path("log/radscout-operator")

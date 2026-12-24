@@ -2,23 +2,52 @@
 from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable,
+                            OpaqueFunction, RegisterEventHandler, LogInfo, EmitEvent)
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+def configure_operator(context):
+    report_dir = LaunchConfiguration("report_dir").perform(context)
+    exit_on_complete = LaunchConfiguration("exit_on_complete").perform(context).lower()
+    if exit_on_complete not in ("true", "false"):
+        raise ValueError("exit_on_complete must be true or false")
+    arguments = ["--report-dir", report_dir] if report_dir else []
+    if exit_on_complete == "true":
+        arguments.append("--exit-on-complete")
+    operator = Node(package="radscout_control", executable="walk_operator.py",
+                    arguments=arguments, output="screen", emulate_tty=True)
+
+    def operator_exit(event, _context):
+        if event.returncode:
+            return [LogInfo(msg=f"ERROR: walking operator exited with code {event.returncode}."),
+                    EmitEvent(event=Shutdown(reason="Walking operator failed"))]
+        if exit_on_complete == "true":
+            return [EmitEvent(event=Shutdown(reason="Walking acceptance completed"))]
+        return [EmitEvent(event=Shutdown(reason="Walking operator exited"))]
+
+    return [RegisterEventHandler(OnProcessExit(target_action=operator, on_exit=operator_exit)),
+            operator]
+
+
 def generate_launch_description():
-    root=Path(get_package_share_directory("radscout_control"))
+    root = Path(get_package_share_directory("radscout_control"))
     return LaunchDescription([
-        DeclareLaunchArgument("panel",default_value="true"),
-        SetEnvironmentVariable("ROS_DOMAIN_ID","78"),
-        SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE","LOCALHOST"),
-        SetEnvironmentVariable("GZ_PARTITION","radscout_standing"),
+        DeclareLaunchArgument("gui", default_value="true", description="Show Gazebo"),
+        DeclareLaunchArgument("panel", default_value="true", description="Show walking panel"),
+        DeclareLaunchArgument("report_dir", default_value="", description="Optional fresh evidence directory"),
+        DeclareLaunchArgument("exit_on_complete", default_value="false", description="Exit after acceptance"),
+        SetEnvironmentVariable("ROS_DOMAIN_ID", "78"),
+        SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
+        SetEnvironmentVariable("GZ_PARTITION", "radscout_standing"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/standing.launch.py")),
-            launch_arguments={"gui":"true","pose_stream":"true","walk_course":"true"}.items()),
-        Node(package="radscout_control",executable="walk_operator.py",output="screen"),
-        Node(package="radscout_control",executable="walk_panel.py",output="screen",
-            condition=IfCondition(LaunchConfiguration("panel"))),
+            launch_arguments={"gui":LaunchConfiguration("gui"),"pose_stream":"true","walk_course":"true"}.items()),
+        OpaqueFunction(function=configure_operator),
+        Node(package="radscout_control", executable="walk_panel.py", output="screen",
+             condition=IfCondition(LaunchConfiguration("panel"))),
     ])

@@ -35,7 +35,7 @@ also be displayed in RViz with that fixed frame.
 Click **Stop at cycle end** during a walk to finish the current 13-stage
 cycle, return to nominal stance and verify a ten-second hold. Stop is not
 an emergency stop, instant pause, or real-world hardware safety mechanism.
-One run is allowed per fresh simulator; after COMPLETED or STOPPED,
+One run is allowed per fresh simulator; after COMPLETE or STOPPED,
 restart the launch to run again. The full run automatically stops after
 eight cycles. Do not run check_step.py or another simulation concurrently.
 
@@ -74,3 +74,19 @@ No real robot or dynamic feedback balance, /cmd_vel, turning, obstacle
 avoidance or safety-rated stop is implemented. The faster mode remains
 quasi-static with short measurement holds rather than dynamic uninterrupted
 locomotion.
+
+
+## Operator launch correction
+
+The owner demonstrated 8/8 cycles with 25.8 cm measured advance and
+-6.4 mm signed lateral drift using the graphical operator panel, after
+starting the operator manually. The screenshot showed the final HOLDING
+phase, not yet the completed stable-hold verdict. The automatic launch
+had left the panel waiting. The operator now separates ROS arguments
+from its application arguments and the launch reports operator exit
+rather than leaving an apparently idle panel.
+
+The live CI Run/Stop and full-walk tests now start the actual
+`walk.launch.py` entry point with `gui:=false panel:=false`, rather
+than manually starting the operator in a separate process. The GUI
+itself still requires owner-side visual verification.

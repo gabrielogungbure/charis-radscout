@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test genuine Run/Stop service requests on a fresh headless world.
+# Test genuine Run/Stop services through the same launch file used by the GUI.
 set -eo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -16,17 +16,17 @@ fi
 mkdir -p "$ROOT/log/radscout-operator-ci"
 OUT="$(mktemp -d "$ROOT/log/radscout-operator-ci/$MODE-XXXXXX")"
 echo "Operator evidence directory: $OUT"
-SIM="" WALK=""
+SIM=""
 cleanup() {
     rc=$?
     trap - EXIT
-    for pid in "$WALK" "$SIM"; do
+    for pid in "$SIM"; do
         if [[ -n "$pid" ]]; then
             kill -INT -- "-$pid" 2>/dev/null || true
         fi
     done
     sleep 2
-    for pid in "$WALK" "$SIM"; do
+    for pid in "$SIM"; do
         if [[ -n "$pid" ]]; then
             kill -TERM -- "-$pid" 2>/dev/null || true
             sleep 1
@@ -34,42 +34,41 @@ cleanup() {
             wait "$pid" 2>/dev/null || true
         fi
     done
-    cat "$OUT/acceptance.log" || true
     cat "$OUT/launch.log" || true
     exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL ros2 launch radscout_control standing.launch.py gui:=false pose_stream:=true walk_course:=true >"$OUT/launch.log" 2>&1 &
+setsid stdbuf -oL -eL timeout --foreground 540s ros2 launch radscout_control walk.launch.py \
+    gui:=false panel:=false exit_on_complete:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
-setsid stdbuf -oL -eL timeout 540s ros2 run radscout_control walk_operator.py --exit-on-complete --report-dir "$OUT" >"$OUT/acceptance.log" 2>&1 &
-WALK=$!
 wait_for_log() {
     for ((i=0;i<120;i++)); do
-        grep -Fq "$1" "$OUT/acceptance.log" && return 0
-        kill -0 "$WALK" || return 1
+        grep -Fq "$1" "$OUT/launch.log" && return 0
+        kill -0 "$SIM" || return 1
         sleep 1
     done
     echo "Timed out awaiting: $1"; return 1
 }
 wait_for_log 'READY: waiting for Run command.'
 timeout 20s ros2 service call /radscout/walk/run std_srvs/srv/Trigger '{}' | tee "$OUT/run-service.log"
+grep -Fq "success=True" "$OUT/run-service.log"
 if [[ "$MODE" == stop ]]; then
     wait_for_log 'Cycle 1/8: walking'
     timeout 20s ros2 service call /radscout/walk/stop std_srvs/srv/Trigger '{}' | tee "$OUT/stop-service.log"
+    grep -Fq "success=True" "$OUT/stop-service.log"
 fi
-wait "$WALK"
-WALK=""
+wait "$SIM"
 if [[ "$MODE" == stop ]]; then
-    grep -Fq 'PASS: RadScout operator stop and stable hold.' "$OUT/acceptance.log"
+    grep -Fq 'PASS: RadScout operator stop and stable hold.' "$OUT/launch.log"
     python3 - "$OUT/summary.json" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))
 assert d["state"]=="STOPPED" and d["cycles_completed"]==1, d["state"]
 PY
 else
-    grep -Fq 'PASS: RadScout bounded 25 cm forward walk.' "$OUT/acceptance.log"
+    grep -Fq 'PASS: RadScout bounded 25 cm forward walk.' "$OUT/launch.log"
     python3 - "$OUT/summary.json" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))
