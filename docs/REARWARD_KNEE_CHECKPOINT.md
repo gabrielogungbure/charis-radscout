@@ -75,6 +75,14 @@ long, reverse, left and right profiles, one launch at a time. Do not use
 fast directional modes until the normal geometry checks pass. CI includes
 expanded-URDF checks and the unchanged full locomotion suite.
 
+## Subsequent acceptance
+
+[Full CI passed](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51626537189),
+including expanded URDF, fixed-base, stop/resume, reverse, both turns,
+one-metre Normal/Fast and short/wide courses. Owner GUI trial: 51.8 cm
+native travel, -2.7 mm lateral drift, 8/8 wide/normal cycles, stable standing.
+This is the accepted baseline for [v0.4.9](TELEOP_CHECKPOINT.md).
+
 ## Next model architecture
 
 The simple RadScout is the reproducible research reference. After v0.4.9

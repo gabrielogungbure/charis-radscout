@@ -43,6 +43,19 @@ class StandingSourceTests(unittest.TestCase):
         self.assertEqual(plugin.findtext("child_link"), "body_link")
         self.assertEqual(plugin.findtext("detach_topic"), RELEASE)
 
+    def test_teleop_world_has_home_but_no_course(self):
+        world = build_standing_world(self.world(),self.model(),pose_stream=True,teleop=True).find("world")
+        self.assertIsNone(world.find("model[@name='walking_distance_scale']"))
+        home=world.find("model[@name='teleop_home']")
+        self.assertIsNotNone(home)
+        self.assertFalse(home.findall(".//collision"))
+        body=world.find("model[@name='radscout']/link[@name='body_link']")
+        self.assertIsNotNone(body.find("visual[@name='front_blue_face']"))
+        with self.assertRaises(ValueError):
+            build_standing_world(self.world(),self.model(),teleop=True)
+        with self.assertRaises(ValueError):
+            build_standing_world(self.world(),self.model(),pose_stream=True,walk_course=True,teleop=True)
+
     def test_contact_sensors_bind_to_each_actual_foot(self):
         world = build_standing_world(self.world(), self.model()).find("world")
         self.assertIsNotNone(world.find("plugin[@filename='gz-sim-contact-system']"))

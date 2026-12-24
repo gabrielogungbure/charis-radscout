@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.8.1 development — rearward knee geometry.** The [directional checkpoint](docs/DIRECTIONAL_CONTROL_CHECKPOINT.md) passed full Gazebo CI and the owner reported successful directional GUI trials. The [rearward knee checkpoint](docs/REARWARD_KNEE_CHECKPOINT.md) changes the sagittal leg configuration while preserving the +X front, mirrored standing footprint, existing commands, speed bounds and acceptance gates. All 95 offline tests pass. Live physics and GUI acceptance for the revised model are pending. A licensed Spot model evaluation is planned following v0.4.9 teleoperation, before sensor integration.
+**v0.4.9 development — interactive teleoperation.** The [rearward knee checkpoint](docs/REARWARD_KNEE_CHECKPOINT.md) passed full Gazebo CI and owner-local wide-stride testing (51.8 cm, -2.7 mm lateral drift, 8/8 cycles). The [teleoperation checkpoint](docs/TELEOP_CHECKPOINT.md) adds keyboard and hold-to-drive graphical control, body-relative movement, bounded ROS Twist demand, a command-loss watchdog and verified cycle-boundary stop with neutral re-arm. 106 offline tests pass; teleop live simulation and owner GUI acceptance are pending. Fixed-course tests remain available. Next: licensed Spot model integration evaluation.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

@@ -23,7 +23,7 @@ BODY_FRAME = "radscout_sim_body"
 from walk_profile import get_profile, PROFILES
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short"):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -74,12 +74,14 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
                            ("odom_topic", POSE_TOPIC), ("dimensions", "3"),
                            ("odom_publish_frequency", "50"), ("gaussian_noise", "0")):
             ET.SubElement(odom, key).text = value
-    if walk_course:
+    if teleop and (walk_course or not pose_stream):
+        raise ValueError("Teleop requires pose stream and no fixed course")
+    if walk_course or teleop:
         profile=get_profile(walk_profile)
-        target=profile.direction*profile.target_m
+        target=0. if teleop else profile.direction*profile.target_m
         n_ticks=round(profile.target_m/.05)
         # Visual-only survey markings: no collision or change to floor physics.
-        course = ET.SubElement(world, "model", name="walking_distance_scale")
+        course = ET.SubElement(world, "model", name="teleop_home" if teleop else "walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
         link = ET.SubElement(course, "link", name="scale")
         def visual(name, x, y, sx, sy, color, height=.003, z=.002, parent=link, yaw=0.):
@@ -89,7 +91,10 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
             ET.SubElement(m,"diffuse").text=color
-        if profile.turning:
+        if teleop:
+            visual("home_x",0,0,.90,.012,"0.96 0.64 0.19 1")
+            visual("home_y",0,0,.012,.90,"0.96 0.64 0.19 1")
+        elif profile.turning:
             # Fixed world heading rays originate at the same body-centre reference.
             # Start = +X; the goal ray rotates in the requested direction.
             angle=profile.turn_rad*profile.cycles
@@ -119,7 +124,7 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         visual("centre_roof_line",0,0,.014,.22,"0.96 0.96 0.96 1",
                height=.005,z=.063,parent=body)
         # For linear courses, the arrow indicates commanded travel direction.
-        if not profile.turning:
+        if walk_course and not profile.turning:
             d=profile.direction
             visual("forward_arrow_shaft",d*.11,-.64,.20,.018,"0.08 0.35 0.95 1")
             visual("forward_arrow_upper",d*.205,-.61,.10,.018,"0.08 0.35 0.95 1",yaw=-d*.70)
@@ -153,6 +158,7 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--pose-stream', action='store_true')
     parser.add_argument('--walk-course', action='store_true')
+    parser.add_argument('--teleop', action='store_true')
     parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
     parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
@@ -165,7 +171,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

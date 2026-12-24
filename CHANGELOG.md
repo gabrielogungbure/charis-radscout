@@ -1,12 +1,21 @@
 # Changelog
 
+## Unreleased — v0.4.9 interactive teleoperation
+
+- Record v0.4.8.1 successful full CI and owner-local 51.8 cm wide/normal run.
+- Introduce a separate open-arena teleop launch and companion WASD/hold-to-drive panel.
+- Accept mutually exclusive bounded body-relative Twist translation or turn demand, quantized to existing validated speed presets.
+- Add monotonic command lease, sticky cycle-boundary stop, verified ten-second hold and neutral re-arm.
+- Cross-check actual relative body motion and signed yaw against native Gazebo poses at each cycle boundary; retain existing gait/foot-contact gates.
+- 106 offline tests pass; new dedicated live ROS/Gazebo trial and legacy regression pending.
+
 ## Unreleased — v0.4.8.1 rearward knee geometry
 
 - Record owner-local successful directional manoeuvres and [full v0.4.8 CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51621802435).
 - Mirror sagittal hip/knee limits and nominal pose so all knees project towards the robot's rear; retain +X forward, hip mounts, feet and dimensions.
 - Select the nonsingular analytical IK branch from the URDF knee limits and update fixed-base flexion test.
 - Verify nominal knee centres, unchanged foot geometry, both IK branches, rejection of ambiguous limits, and unchanged directional gait/velocity gates.
-- 95 offline tests pass; live physics and local GUI acceptance for this geometry are pending.
+- 95 offline tests passed; full CI and owner-local wide-stride GUI acceptance subsequently passed.
 
 ## Unreleased — v0.4.8 directional locomotion
 

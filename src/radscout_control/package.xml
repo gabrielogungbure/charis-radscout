@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>radscout_control</name>
-  <version>0.3.0</version>
-  <description>Fixed-base simulated joint-control and feedback verification for RadScout.</description>
+  <version>0.4.9</version>
+  <description>Simulation-only joint control, bounded gait verification and teleoperation for RadScout.</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

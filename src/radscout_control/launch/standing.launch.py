@@ -27,6 +27,9 @@ def configure(context):
     if pose_stream not in ("true", "false"):
         raise ValueError("pose_stream must be true or false")
     walk_course = LaunchConfiguration("walk_course").perform(context).lower()
+    teleop = LaunchConfiguration("teleop").perform(context).lower()
+    if teleop not in ("true","false") or (teleop=="true" and (walk_course=="true" or pose_stream!="true")):
+        raise ValueError("teleop requires pose stream without a fixed course")
     walk_profile = LaunchConfiguration("walk_profile").perform(context)
     if walk_profile not in ("short","wide","long","reverse","left","right"):
         raise ValueError("walk_profile must be short, wide, long, reverse, left or right")
@@ -47,6 +50,8 @@ def configure(context):
             command.append("--pose-stream")
         if walk_course=="true":
             command.append("--walk-course")
+        if teleop=="true":
+            command.append("--teleop")
         subprocess.run(command, check=True, timeout=90)
         description = (tmp / "standing.urdf").read_text()
     except BaseException:
@@ -70,7 +75,7 @@ def configure(context):
     bridge_arguments = ["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
     if pose_stream == "true":
         bridge_arguments.append("/radscout/standing/body_odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry")
-    if walk_course=="true":
+    if walk_course=="true" or teleop=="true":
         # Use exact generated sensor link names, not assumptions about SDF lumping.
         mapping=[
             dict(ros_topic_name="/clock",gz_topic_name="/clock",ros_type_name="rosgraph_msgs/msg/Clock",gz_type_name="gz.msgs.Clock",direction="GZ_TO_ROS"),
@@ -121,6 +126,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
         DeclareLaunchArgument("walk_profile",default_value="short",description="Course profile: short, wide, long, reverse, left or right"),
+        DeclareLaunchArgument("teleop",default_value="false",description="Open driving arena; no target distance"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),
         OpaqueFunction(function=configure),
     ])

@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Keyboard and hold-to-drive pointer controls, plus live Gazebo telemetry."""
+import json
+import math
+import time
+import tkinter as tk
+from tkinter import ttk
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import Twist
+from std_msgs.msg import String
+from std_srvs.srv import Trigger
+from operator_core import SPEEDS
+from teleop_core import encode, ARENA_RADIUS_M
+
+KEYS={"w":"forward","s":"reverse","a":"left","d":"right"}
+
+class Panel(Node):
+    def __init__(self):
+        super().__init__("radscout_teleop_panel")
+        self.data={}
+        self.receipt=0.
+        self.pub=self.create_publisher(Twist,"/cmd_vel",1)
+        self.sub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_data,10)
+        self.enable=self.create_client(Trigger,"/radscout/teleop/enable")
+        self.stop=self.create_client(Trigger,"/radscout/teleop/stop")
+    def on_data(self,msg):
+        try:
+            data=json.loads(msg.data)
+            if isinstance(data,dict):
+                self.data=data
+                self.receipt=time.monotonic()
+        except ValueError:
+            pass
+    def send(self,direction=None,speed="normal"):
+        values=encode(direction,speed)
+        msg=Twist()
+        msg.linear.x=values[0];msg.angular.z=values[5]
+        self.pub.publish(msg)
+
+def main():
+    rclpy.init()
+    node=Panel()
+    root=tk.Tk()
+    root.title("RadScout | Teleoperation")
+    root.geometry("745x715")
+    root.minsize(650,640)
+    bg="#101820"; surface="#1c2933"; teal="#66ddcb"
+    root.configure(bg=bg)
+    style=ttk.Style();style.theme_use("clam")
+    style.configure("TFrame",background=bg)
+    style.configure("TLabel",background=bg,foreground="#dce4e8",font=("DejaVu Sans",11))
+    style.configure("Head.TLabel",foreground="#f3f7f8",font=("DejaVu Sans",18,"bold"))
+    style.configure("Metric.TLabel",foreground=teal,font=("DejaVu Sans",19,"bold"))
+    style.configure("TButton",padding=8,font=("DejaVu Sans",11,"bold"))
+    outer=ttk.Frame(root,padding=16);outer.pack(fill="both",expand=True)
+    ttk.Label(outer,text="RadScout teleoperation",style="Head.TLabel").pack(anchor="w")
+    state=tk.StringVar(value="Waiting for simulator")
+    ttk.Label(outer,textvariable=state,wraplength=680).pack(anchor="w",pady=(4,8))
+    stats=ttk.Frame(outer);stats.pack(fill="x")
+    xyz=tk.StringVar(value="—");heading=tk.StringVar(value="—");cycles=tk.StringVar(value="0")
+    for title,var in (("World X / Y",xyz),("Heading",heading),("Cycles",cycles)):
+        frame=ttk.Frame(stats);frame.pack(side="left",fill="x",expand=True)
+        ttk.Label(frame,text=title).pack(anchor="w")
+        ttk.Label(frame,textvariable=var,style="Metric.TLabel").pack(anchor="w")
+    body=ttk.Frame(outer);body.pack(fill="both",expand=True,pady=10)
+    drive=ttk.Frame(body);drive.pack(side="left",fill="y",padx=(0,12))
+    ttk.Label(drive,text="Drive controls").pack(anchor="w")
+    speed=tk.IntVar(value=1)
+    slider=tk.Scale(drive,from_=0,to=2,resolution=1,orient="horizontal",variable=speed,showvalue=False,
+        length=216,sliderlength=26,width=11,highlightthickness=0,bg=bg,fg="#dce4e8",troughcolor="#43545e",
+        activebackground=teal,relief="flat",borderwidth=0)
+    slider.pack(fill="x",pady=(4,0))
+    speed_label=tk.StringVar(value="Normal")
+    ttk.Label(drive,textvariable=speed_label).pack(anchor="center",pady=(0,6))
+    enable=ttk.Button(drive,text="Enable drive")
+    enable.pack(fill="x",pady=(0,6))
+    grid=ttk.Frame(drive);grid.pack(fill="x")
+    for i in range(3):
+        grid.columnconfigure(i,weight=1,uniform="direction")
+    pressed={}
+    release_jobs={}
+    blocked=set()
+    allowed=[False]
+    pointer=[None]
+    active_buttons=[]
+    pending=[None]
+    def direction():
+        items={v for k,v in pressed.items() if k not in blocked}
+        if pointer[0]:items.add(pointer[0])
+        return next(iter(items)) if len(items)==1 else None
+    def clear():
+        blocked.update(pressed)
+        pointer[0]=None
+        node.send()
+    def stop():
+        clear()
+        if node.stop.service_is_ready():
+            node.stop.call_async(Trigger.Request())
+    def do_enable():
+        if node.enable.service_is_ready() and pending[0] is None:
+            clear()
+            pending[0]=node.enable.call_async(Trigger.Request())
+    enable.configure(command=do_enable)
+    def pointer_down(event,motion):
+        if str(event.widget.cget("state"))=="disabled":return "break"
+        pointer[0]=motion
+        return "break"
+    def pointer_up(event):
+        pointer[0]=None
+        if not pressed:node.send()
+        return "break"
+    for text,motion,row,col in (("W ▲","forward",0,1),("A ◀","left",1,0),("S ▼","reverse",1,1),("D ▶","right",1,2)):
+        b=ttk.Button(grid,text=text,width=5)
+        b.grid(row=row,column=col,padx=2,pady=2,sticky="ew")
+        b.bind("<ButtonPress-1>",lambda e,m=motion:pointer_down(e,m))
+        b.bind("<ButtonRelease-1>",pointer_up)
+        b.bind("<Leave>",lambda e:pointer_up(e) if pointer[0] else None)
+        active_buttons.append(b)
+    ttk.Button(drive,text="STOP  •  SPACE",command=stop).pack(fill="x",pady=(8,4))
+    ttk.Label(drive,text="Hold a direction to move.\nRelease to stop at cycle end.\nChange speed when standing.",
+              wraplength=218,justify="left").pack(anchor="w",pady=5)
+    path=tk.Canvas(body,bg=surface,highlightthickness=1,highlightbackground="#43545e",width=370,height=340)
+    path.pack(side="right",fill="both",expand=True)
+    metric=tk.StringVar(value="Native Gazebo verification: waiting")
+    ttk.Label(outer,textvariable=metric,wraplength=680).pack(anchor="w")
+    ttk.Label(outer,text="Simulation only · Commands are bounded gait requests, not exact velocity tracking.",
+              wraplength=680).pack(anchor="w",pady=(4,0))
+    def key_down(e):
+        k=e.keysym.lower()
+        if k=="space":
+            stop();return "break"
+        if k in KEYS:
+            if k in release_jobs:
+                root.after_cancel(release_jobs.pop(k))
+            pressed[k]=KEYS[k]
+            if not allowed[0]:
+                blocked.add(k)
+            return "break"
+    def key_up(e):
+        k=e.keysym.lower()
+        if k in KEYS:
+            if k in release_jobs:root.after_cancel(release_jobs.pop(k))
+            def release():
+                release_jobs.pop(k,None);pressed.pop(k,None);blocked.discard(k)
+                if not pressed and not pointer[0]:node.send()
+            # X11 autorepeat sends adjacent release/press pairs.
+            release_jobs[k]=root.after(75,release)
+            return "break"
+    # Intercept direction and stop keys before widget bindings, so Space
+    # cannot activate a focused Enable button or change a focused slider.
+    root.bind_class("DriveKeys","<KeyPress>",key_down)
+    root.bind_class("DriveKeys","<KeyRelease>",key_up)
+    def install_keys(widget):
+        widget.bindtags(("DriveKeys",)+widget.bindtags())
+        for child in widget.winfo_children():install_keys(child)
+    install_keys(root)
+    def check_focus():
+        if root.focus_get() is None:clear()
+    root.bind("<FocusOut>",lambda e:root.after_idle(check_focus))
+    root.bind("<Unmap>",lambda e:clear() if e.widget==root else None)
+    def draw(d):
+        path.delete("all")
+        w,h=path.winfo_width(),path.winfo_height()
+        cx,cy=w/2,h/2;scale=max(1.,min(w,h)/4.5)
+        project=lambda x,y:(cx+scale*x,cy-scale*y)
+        r=ARENA_RADIUS_M*scale
+        path.create_oval(cx-r,cy-r,cx+r,cy+r,outline="#53636d",dash=(5,4))
+        path.create_line(cx-r,cy,cx+r,cy,fill="#34444f")
+        path.create_line(cx,cy-r,cx,cy+r,fill="#34444f")
+        path.create_text(10,10,text="WORLD PATH  ·  +X →",anchor="nw",fill="#cad4db",font=("DejaVu Sans",10))
+        points=d.get("path",[])
+        if len(points)>1:
+            path.create_line(*[v for p in points for v in project(*p)],fill=teal,width=2)
+        p=d.get("xyz")
+        yaw=d.get("yaw_deg")
+        if p is not None and yaw is not None:
+            x,y=project(*p[:2]);a=math.radians(yaw)
+            path.create_oval(x-5,y-5,x+5,y+5,fill=teal,outline=teal)
+            path.create_line(x,y,x+23*math.cos(a),y-23*math.sin(a),fill="#5f9ff6",width=3,arrow=tk.LAST)
+    def tick():
+        rclpy.spin_once(node,timeout_sec=0.)
+        d=node.data
+        fresh=time.monotonic()-node.receipt<1.0
+        status=d.get("state","STARTUP") if fresh else "DISCONNECTED"
+        motion_allowed=status in ("READY","STOPPED","RUNNING")
+        allowed[0]=motion_allowed
+        if not motion_allowed:clear()
+        state.set(f"{status} — {d.get('detail','waiting for telemetry')}" if fresh else "DISCONNECTED — no motion command")
+        if pending[0] is not None and pending[0].done():pending[0]=None
+        enable.configure(state="normal" if fresh and status=="SUPPORTED" and pending[0] is None else "disabled")
+        slider.configure(state="normal" if status in ("READY","STOPPED","SUPPORTED") else "disabled")
+        for b in active_buttons:b.configure(state="normal" if motion_allowed else "disabled")
+        preset=SPEEDS[speed.get()];speed_label.set(preset.capitalize())
+        # Do not infer active movement from stale telemetry. Heartbeat is only
+        # sent while held; idle zero also satisfies the neutral interlock.
+        wanted=direction() if motion_allowed else None
+        node.send(wanted,preset)
+        p=d.get("xyz");y=d.get("yaw_deg")
+        xyz.set(f"{p[0]:+.2f}, {p[1]:+.2f} m" if p else "—")
+        heading.set(f"{y:+.1f}°" if y is not None else "—")
+        cycles.set(str(d.get("cycles",0)))
+        n=d.get("native")
+        m=d.get("metrics") or {}
+        metric.set(f"Last verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
+        draw(d)
+        root.after(100,tick)
+    def close():
+        stop();root.destroy()
+    root.protocol("WM_DELETE_WINDOW",close)
+    root.after(50,tick)
+    try:root.mainloop()
+    finally:
+        node.send()
+        node.destroy_node()
+        if rclpy.ok():rclpy.shutdown()
+
+if __name__=="__main__":
+    main()
