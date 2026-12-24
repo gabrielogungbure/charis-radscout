@@ -62,3 +62,17 @@ class WalkTests(unittest.TestCase):
                     cycle_metrics(*args)
             else:
                 self.assertAlmostEqual(cycle_metrics(*args)["body_advance_m"],distance)
+
+    def test_long_cycle_bounds(self):
+        from walk_profile import get_profile
+        p=get_profile("long")
+        for advance,foot in ((.085,.085),(.059,.085),(.106,.085),(.085,.049)):
+            final=(advance,0,.3594)
+            feet={l:(q[0]+foot,q[1],q[2]) for l,q in self.feet.items()}
+            args=(self.start,self.feet,final,(0,0,0),feet,self.nominal,self.nominal,
+                  p.min_cycle_m,p.max_cycle_m,p.min_foot_m)
+            if advance==foot==.085:
+                self.assertAlmostEqual(cycle_metrics(*args)["body_advance_m"],advance)
+            else:
+                with self.assertRaises(RuntimeError):
+                    cycle_metrics(*args)

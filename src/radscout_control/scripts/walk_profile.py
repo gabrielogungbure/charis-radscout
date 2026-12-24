@@ -20,6 +20,7 @@ class WalkProfile:
 PROFILES = {
     "short": WalkProfile("short", .030, .25, 8, .42, .015, .065, .225, .32, .010, .010),
     "wide": WalkProfile("wide", .060, .50, 8, .70, .045, .085, .45, .56, .035, .025),
+    "long": WalkProfile("long", .080, 1.00, 12, 1.34, .060, .105, 1.00, 1.13, .050, .040),
 }
 
 

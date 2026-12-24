@@ -1,7 +1,7 @@
-name: RadScout operator walk — short and wide strides
+name: RadScout operator walk — one-metre challenge
 on:
   push:
-    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride']
+    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre']
     paths:
       - 'src/**'
       - 'scripts/check_control_fixture.sh'
@@ -22,7 +22,7 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     container:
       image: ros:jazzy-ros-base-noble
     defaults:
@@ -63,8 +63,10 @@ jobs:
       - name: Verify live fixed-base motion and feedback
         run: bash scripts/check_control_fixture.sh
       - name: Verify operator Run, Stop, Resume and second Stop with native world pose
-        run: bash scripts/check_operator_walk.sh stop wide
-      - name: Verify full 50 cm wide-stride walk
+        run: bash scripts/check_operator_walk.sh stop long
+      - name: Verify full one-metre walk (12 cycles)
+        run: bash scripts/check_operator_walk.sh full long
+      - name: Regression — full 50 cm wide-stride walk
         run: bash scripts/check_operator_walk.sh full wide
       - name: Regression — full 25 cm short-stride walk
         run: bash scripts/check_operator_walk.sh full short

@@ -130,7 +130,7 @@ def main():
     p.add_argument("--profile", choices=tuple(PROFILES), default="short")
     p.add_argument("--auto-run",action="store_true",help="CI mode: request Run automatically")
     p.add_argument("--report-dir",type=Path)
-    p.add_argument("--exit-on-complete",action="store_true",help="Exit after all eight cycles and final stable hold (headless regression)")
+    p.add_argument("--exit-on-complete",action="store_true",help="Exit after all selected profile cycles and final stable hold (headless regression)")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     profile=get_profile(args.profile)
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:

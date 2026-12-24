@@ -87,6 +87,26 @@ class StepTests(unittest.TestCase):
         self.assertLess(math.dist(scaled[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
 
     def test_stride_bounds(self):
-        for stride in (.0,.029,.061,float("nan"),float("inf")):
+        for stride in (.0,.029,.081,float("nan"),float("inf")):
             with self.assertRaises(ValueError):
                 plan_step(self.g,self.m,self.nominal,step_m=stride)
+
+    def test_long_stride_48_placements_plan(self):
+        from operator_core import scaled_plan
+        from walk_profile import get_profile
+        p=get_profile("long")
+        stages=scaled_plan(plan_step(self.g,self.m,self.nominal,step_m=p.stride_m),self.nominal)
+        self.assertEqual(len(stages),13)
+        self.assertEqual(p.cycles*sum(s.kind=="place" for s in stages),48)
+        self.assertGreater(min(s.min_support_margin for s in stages if s.min_support_margin is not None),.059)
+        self.assertAlmostEqual(stages[-1].body[0],p.stride_m)
+        self.assertAlmostEqual(sum(s.points[-1][0] for s in stages),18.)
+        self.assertLess(math.dist(stages[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
+        for l,g in self.g.items():
+            self.assertAlmostEqual(stages[-1].feet[l][0]-g.forward([self.nominal[n] for n in g.names])[0],p.stride_m)
+        qprev=tuple(self.nominal[n] for n in JOINTS)
+        for stage in stages:
+            tprev=0.
+            for t,q in stage.points:
+                self.assertLessEqual(max(abs(a-b)/(t-tprev) for a,b in zip(q,qprev)),1.2)
+                tprev,qprev=t,q

@@ -55,7 +55,7 @@ def main():
     stats.pack(fill="x")
     distance=tk.StringVar(value="—")
     drift=tk.StringVar(value="—")
-    cycles=tk.StringVar(value="0 / 8")
+    cycles=tk.StringVar(value="—")
     for title,value in (("Forward travel",distance),("Lateral drift",drift),("Cycles completed",cycles)):
         box=ttk.Frame(stats)
         box.pack(side="left",fill="x",expand=True)
@@ -86,12 +86,12 @@ def main():
         w,h=max(plot.winfo_width(),1),max(plot.winfo_height(),1)
         left,right,top,bottom=42,w-20,20,h-38
         target=data.get("target_m",.25)
-        xlo,xhi=-.10,target+.12
+        xlo,xhi=-.10,target+(.24 if target>=1. else .12)
         ylo,yhi=-.13,.13
         def point(x,y):
             return left+(x-xlo)/(xhi-xlo)*(right-left),bottom-(y-ylo)/(yhi-ylo)*(bottom-top)
-        tick=.10 if target>.30 else .05
-        for i in range(-1,round(target/tick)+2):
+        tick=.20 if target>=1. else .10 if target>.30 else .05
+        for i in range(-1 if tick<=.10 else 0,round(target/tick)+2):
             x=i*tick
             a,b=point(x,ylo),point(x,yhi)
             plot.create_line(*a,*b,fill="#344550")

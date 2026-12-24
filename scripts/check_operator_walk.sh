@@ -7,11 +7,10 @@ source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=78 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST GZ_PARTITION=radscout_standing PYTHONUNBUFFERED=1
 MODE="${1:-full}"
-PROFILE="${2:-wide}"
-[[ "$PROFILE" == short || "$PROFILE" == wide ]] || exit 2
-GOAL=50
-[[ "$PROFILE" == short ]] && GOAL=25
+PROFILE="${2:-long}"
 export PYTHONPATH="$ROOT/src/radscout_control/scripts:${PYTHONPATH:-}"
+PROFILE_VALUES="$(python3 -c 'import sys; from walk_profile import get_profile; p=get_profile(sys.argv[1]); print(p.cycles, round(100*p.target_m))' "$PROFILE")"
+read -r CYCLES GOAL <<< "$PROFILE_VALUES"
 [[ "$MODE" == full || "$MODE" == stop ]] || exit 2
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/radscout-standing-${UID}.lock"
 flock -n 9 || { echo "Another standing/walking trial is running."; exit 2; }
@@ -45,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL timeout --foreground 540s ros2 launch radscout_control walk.launch.py \
+setsid stdbuf -oL -eL timeout --foreground 720s ros2 launch radscout_control walk.launch.py \
     profile:="$PROFILE" gui:=false panel:=false exit_on_complete:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
 wait_for_log() {
@@ -60,7 +59,7 @@ wait_for_log 'READY: waiting for Run command.'
 timeout 20s ros2 service call /radscout/walk/run std_srvs/srv/Trigger '{}' | tee "$OUT/run-service.log"
 grep -Fq "success=True" "$OUT/run-service.log"
 if [[ "$MODE" == stop ]]; then
-    wait_for_log 'Cycle 1/8: walking'
+    wait_for_log "Cycle 1/$CYCLES: walking"
     timeout 20s ros2 service call /radscout/walk/stop std_srvs/srv/Trigger '{}' | tee "$OUT/stop-service.log"
     grep -Fq "success=True" "$OUT/stop-service.log"
     wait_for_log 'PASS: RadScout operator stop and stable hold.'
@@ -75,7 +74,7 @@ assert p.min_cycle_m<=d["native_world_advance_m"]<=p.max_cycle_m
 PYTEST
     timeout 20s ros2 service call /radscout/walk/run std_srvs/srv/Trigger '{}' | tee "$OUT/resume-service.log"
     grep -Fq "success=True" "$OUT/resume-service.log"
-    wait_for_log 'Cycle 2/8: walking'
+    wait_for_log "Cycle 2/$CYCLES: walking"
     timeout 20s ros2 service call /radscout/walk/stop std_srvs/srv/Trigger '{}' | tee "$OUT/second-stop-service.log"
     grep -Fq "success=True" "$OUT/second-stop-service.log"
     for ((i=0;i<150;i++)); do
@@ -108,10 +107,10 @@ from walk_profile import get_profile
 p=get_profile(sys.argv[1])
 d=json.load(open(sys.argv[2]))
 assert d["profile"]==p.__dict__
-assert d["state"]=="COMPLETE" and d["cycles_completed"]==8
+assert d["state"]=="COMPLETE" and d["cycles_completed"]==p.cycles
 assert p.min_full_m<=d["native_world_advance_m"]<=p.max_full_m
 assert p.min_full_m<=d["body_advance_m"]<=p.max_full_m
-assert len(d["world_pose_checks"])==10
+assert len(d["world_pose_checks"])==p.cycles+2
 assert all(p.min_cycle_m<=c["native_world_advance_m"]<=p.max_cycle_m for c in d["cycles"])
 PYTEST
 fi

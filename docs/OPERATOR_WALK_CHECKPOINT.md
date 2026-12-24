@@ -21,7 +21,7 @@ with `python3 -c 'import tkinter'`; if missing, install
 `sudo apt install python3-tk` once. No new GPU is needed.
 
 ```bash
-ros2 launch radscout_control walk.launch.py
+ros2 launch radscout_control walk.launch.py profile:=short
 ```
 
 Gazebo and the RadScout Walking Control window open together. Wait for

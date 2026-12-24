@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.5 development — wider quasi-static strides.** The owner confirmed visible forward translation and Run/Stop/Resume on the v0.4.4 course. The new [wide-stride checkpoint](docs/WIDE_STRIDE_CHECKPOINT.md) doubles the nominal stride to 60 mm on a 50 cm course, preserves the 30 mm fallback, and uses the same independent native Gazebo displacement, contact and stable-hold checks. Offline planning tests pass; live wide-stride acceptance is pending. Dynamic walking and velocity commands remain later gates.
+**v0.4.6 development — one-metre walking challenge.** The [v0.4.5 wide-stride checkpoint](docs/WIDE_STRIDE_CHECKPOINT.md) passed CI and owner-local GUI testing (51.6 cm measured travel, 8.4 mm lateral drift, eight cycles, stable hold and native world/scene agreement). The new [one-metre checkpoint](docs/ONE_METRE_CHECKPOINT.md) adds a bounded 80 mm stride and 12-cycle course, retains the earlier 30 mm and 60 mm profiles, and requires at least 1.00 m of independently measured forward travel. Offline tests pass; live v0.4.6 acceptance is pending. Dynamic walking and velocity commands remain later gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

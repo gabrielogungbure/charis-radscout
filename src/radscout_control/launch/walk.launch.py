@@ -18,8 +18,8 @@ def configure_operator(context):
     if exit_on_complete not in ("true", "false"):
         raise ValueError("exit_on_complete must be true or false")
     profile = LaunchConfiguration("profile").perform(context)
-    if profile not in ("short","wide"):
-        raise ValueError("profile must be short or wide")
+    if profile not in ("short","wide","long"):
+        raise ValueError("profile must be short, wide or long")
     arguments = ["--profile", profile]
     if report_dir:
         arguments.extend(["--report-dir", report_dir])
@@ -45,7 +45,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Show Gazebo"),
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
-        DeclareLaunchArgument("profile",default_value="wide",description="Wide (60 mm) or short (30 mm) stride"),
+        DeclareLaunchArgument("profile",default_value="long",description="Long (80 mm), wide (60 mm), or short (30 mm) stride"),
         DeclareLaunchArgument("panel", default_value="true", description="Show walking panel"),
         DeclareLaunchArgument("report_dir", default_value="", description="Optional fresh evidence directory"),
         DeclareLaunchArgument("exit_on_complete", default_value="false", description="Exit after acceptance"),

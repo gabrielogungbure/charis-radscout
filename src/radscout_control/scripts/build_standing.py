@@ -114,7 +114,8 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
         if camera is not None:
             # View from -Y towards +Y, so world +X is screen-right.
-            camera.text=f"{target/2} -1.85 1.25 0 0.52 1.57079632679"
+            camera.text=(f"{target/2} -2.25 1.50 0 0.52 1.57079632679" if target>=1.
+                         else f"{target/2} -1.85 1.25 0 0.52 1.57079632679")
     return tree
 
 

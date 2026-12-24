@@ -175,3 +175,32 @@ class OperatorTests(unittest.TestCase):
         self.assertFalse(scale.findall(".//collision"))
         with self.assertRaises(ValueError):
             get_profile("unvalidated")
+
+    def test_long_profile_visual_course_and_native_advance(self):
+        from walk_profile import get_profile
+        p=get_profile("long")
+        self.assertEqual((p.stride_m,p.target_m,p.cycles),(.08,1.,12))
+        self.assertEqual(p.min_full_m,1.)
+        self.assertAlmostEqual(world_cycle_advance((0.,0.,.359),(.085,0.,.359),p.min_cycle_m,p.max_cycle_m),.085)
+        for x in (0.,.032,.059,.106):
+            with self.assertRaises(RuntimeError):
+                world_cycle_advance((0.,0.,.359),(x,0.,.359),p.min_cycle_m,p.max_cycle_m)
+        helper=test_standing_source.StandingSourceTests()
+        root=build_standing_world(helper.world(),helper.model(),pose_stream=True,walk_course=True,walk_profile=p.name)
+        scale=root.find("world/model[@name='walking_distance_scale']")
+        for name in ("goal_line","goal_post","tick_20"):
+            self.assertEqual(float(scale.findtext(f".//visual[@name='{name}']/pose").split()[0]),1.)
+        self.assertFalse(scale.findall(".//collision"))
+
+    def test_twelve_cycle_gate_completes_only_at_limit(self):
+        from walk_profile import get_profile
+        gate=WalkGate(limit=get_profile("long").cycles)
+        gate.set("READY","Ready")
+        self.assertTrue(gate.run()[0])
+        for cycle in range(1,13):
+            done,stopped=gate.cycle_finished()
+            self.assertEqual(done,cycle==12)
+            self.assertFalse(stopped)
+            self.assertEqual(gate.snapshot()["completed"],cycle)
+        self.assertEqual(gate.snapshot()["state"],"HOLDING")
+        self.assertFalse(gate.run()[0])

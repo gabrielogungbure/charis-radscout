@@ -58,12 +58,17 @@ restart the launch for another trial.
 
 ## Verification status
 
-79 offline regression tests pass, including 60 mm inverse-kinematics planning,
+At the v0.4.5 checkpoint, 79 offline regression tests passed, including 60 mm inverse-kinematics planning,
 nominal joint return, scaled trajectory validation, world displacement rejection,
 and visual course geometry. The offline model's minimum planned support margin
-for the 60 mm cycle is approximately 60 mm. This does not establish live
-stability or measured displacement. Headless CI and owner visual testing are
-required before acceptance. No larger step, dynamic trot, real hardware
+for the 60 mm cycle is approximately 60 mm. The subsequent live acceptance passed in [GitHub Actions run 51493302057](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51493302057).
+
+| Evidence | Native forward travel | Lateral drift | Cycles | Hold |
+|---|---:|---:|---:|---|
+| Headless CI | 515.8 mm | 7.7 mm | 8/8 | 10.02 s |
+| Owner-local GUI, 24 Dec 2026 | 516 mm (display precision) | 8.4 mm | 8/8 | COMPLETE, stable standing verified |
+
+The owner screenshot indicated Scene: match and matching world travel; no raw local log was supplied. The headless Stop/Resume/Stop regression and 25 cm profile regression also passed. No larger step, dynamic trot, real hardware
 or autonomous navigation is enabled.
 
 ```bash

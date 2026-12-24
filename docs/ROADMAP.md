@@ -8,7 +8,7 @@ Each milestone starts only after its dependencies pass. The labels are planned v
 | v0.1 | Hardware baseline, Jazzy/Harmonic setup, first ament package, original model | Versions and graphics recorded; workspace builds; Xacro expands; links/joints and limits validated; RViz model inspected | Accepted — CI and visual baseline; full motion sweep not recorded |
 | v0.2 | Minimal flat world, simulator launch and model spawn | First: verified paused import; then advancing simulation clock during explicit controlled tests, no fatal plugin/import errors; record CPU/RAM/real-time factor | Accepted — paused import, CI and local GUI; advanced clock and dynamics tested at v0.3 |
 | v0.3 | ros2_control, joint states and bounded position control, posture | Active controllers and valid data; three 60-s simulated standing trials without a fall | Accepted — CI and owner-reported [three-trial repeatability](STANDING_REPEATABILITY_CHECKPOINT.md) |
-| v0.4 | Analytic IK, gait trajectories, slow crawl/turn and stop logic | Three 1-m forward trials without falling; turn/reverse evaluated; command timeout and simulated stop verified | v0.4.1 and v0.4.2 accepted; v0.4.3 repeated walk accepted; [v0.4.4 operator walking](OPERATOR_WALK_CHECKPOINT.md) in development |
+| v0.4 | Analytic IK, gait trajectories, slow crawl/turn and stop logic | Three 1-m forward trials without falling; turn/reverse evaluated; command timeout and simulated stop verified | v0.4.1 and v0.4.2 accepted; v0.4.3 repeated walk accepted; [v0.4.4 operator walking](OPERATOR_WALK_CHECKPOINT.md) and [v0.4.5 wide strides](WIDE_STRIDE_CHECKPOINT.md) accepted; [v0.4.6 one-metre challenge](ONE_METRE_CHECKPOINT.md) in development |
 | v0.5 | Simulated IMU, LiDAR, optional RGB, odometry and TF | Required streams advance; frame tree coherent; malformed/stale data is handled; no dependency on camera for basic locomotion | Pending |
 | v0.6 | Mapping and navigation, bounded speed and obstacle response | Repeatable mapping in mock world, goal reached within recorded tolerance, obstacle and lost-localisation cases tested | Pending |
 | v0.7 | Synthetic survey field, sample messages and logs | Timestamped synthetic samples tied to position/frame; reproducible field and CSV output; no radiation-dose claims | Pending |
@@ -19,3 +19,11 @@ Each milestone starts only after its dependencies pass. The labels are planned v
 Acceptance targets are initial research targets, not demonstrated capabilities or real-world safety requirements. Revise them only through a documented change with rationale and repeat the affected tests.
 
 Use the [verification plan](VERIFICATION.md) to record evidence and [development environment checklist](DEVELOPMENT_ENVIRONMENT.md) before starting v0.1.
+
+### Planned remaining locomotion and industrial-platform upgrades
+
+- v0.4.6: 80 mm stride, one-metre walking, repeatability.
+- v0.4.7: configurable walking speed within verified joint limits.
+- v0.4.8: bounded turning and reverse walking.
+- v0.4.9: operator teleoperation and bounded ROS velocity commands with timeout and stop handling.
+- After v0.4.9, before sensor integration: evaluate a standard Boston Dynamics Spot simulation model (official or appropriately licensed, ROS 2 Jazzy/Gazebo Harmonic compatible). If no suitable licensed model is available, develop an original Spot-class industrial quadruped design. Retain the validated RadScout model as a reference; independently revalidate geometry, mass, IK and controllers for the replacement model. This is a planned research milestone, not a claim of Spot hardware or software compatibility.

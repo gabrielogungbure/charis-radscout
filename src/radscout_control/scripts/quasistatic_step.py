@@ -103,8 +103,8 @@ class Stage:
 
 def plan_step(geometries,masses,nominal,step_m=STEP_M):
     """World coordinates relative to the nominal standing start, no external support."""
-    if not math.isfinite(step_m) or not .030<=step_m<=.060:
-        raise ValueError("Stride must be within the verified planning envelope of 30–60 mm")
+    if not math.isfinite(step_m) or not .030<=step_m<=.080:
+        raise ValueError("Stride must be within the bounded planning envelope of 30–80 mm")
     body=(0.,0.,BODY_HEIGHT_M)
     feet={l:add(body,g.forward([nominal[n] for n in g.names])) for l,g in geometries.items()}
     q0=tuple(nominal[n] for n in JOINTS)
