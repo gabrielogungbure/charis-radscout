@@ -1,7 +1,7 @@
 name: RadScout teleoperation acceptance
 on:
   push:
-    branches: [main, 'feat/v0.4.9-teleoperation']
+    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming']
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'

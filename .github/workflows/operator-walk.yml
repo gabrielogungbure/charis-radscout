@@ -1,7 +1,7 @@
 name: RadScout directional locomotion
 on:
   push:
-    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed', 'feat/v0.4.8-directional-control', 'feat/v0.4.8.1-rearward-knees', 'feat/v0.4.9-teleoperation']
+    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed', 'feat/v0.4.8-directional-control', 'feat/v0.4.8.1-rearward-knees', 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming']
     paths:
       - 'src/**'
       - 'scripts/check_control_fixture.sh'

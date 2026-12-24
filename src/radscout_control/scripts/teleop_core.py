@@ -78,6 +78,11 @@ class DriveGate:
             self.detail="Releasing support and verifying standing"
             return True,self.detail
 
+    def arming_detail(self,detail):
+        with self.lock:
+            if self.state=="ARMING":
+                self.detail=detail
+
     def ready(self):
         with self.lock:
             self.state="READY"

@@ -18,15 +18,15 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPo
 from rclpy.utilities import remove_ros_args
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist
-from std_msgs.msg import String
+from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
 from ros_gz_interfaces.msg import Contacts
 from rclpy.qos import qos_profile_sensor_data
 import xacro
 
 from build_fixture import parse_model_pose
-from build_standing import WORLD, HEIGHT, RELEASE, POSE_TOPIC
-from check_step import PoseSubscriber, guard, supported_pose, settle, run_stage, observation, ground_contacts
+from build_standing import WORLD, RELEASE, POSE_TOPIC
+from check_step import PoseSubscriber, guard, supported_pose, run_stage, observation, ground_contacts
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin, world_point
@@ -34,6 +34,7 @@ from walk_cycle import angle_delta, placement_projection, turn_cycle_metrics, ch
 from operator_core import ContactBuffer, SPEEDS, plan_for_speed, initial_contact_source, check_world_pose, retryable_native_pose_response
 from pose_stream import HoldRecorder
 from walk_profile import get_profile
+from arming_core import ArmingVerifier, nominal as nominal_start
 from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, native_metrics
 
 CMD_TOPIC="/cmd_vel"
@@ -58,6 +59,8 @@ class Monitor(PoseSubscriber):
             qos_profile_sensor_data) for leg in LEGS]
         self.cmd_sub=self.create_subscription(Twist,CMD_TOPIC,self.command,command_qos())
         self.pub=self.create_publisher(String,TELEMETRY,5)
+        self.release_pub=self.create_publisher(Empty,"/radscout/teleop/release",1)
+        self.arming_last=None
         self.enable_srv=self.create_service(Trigger,ENABLE,self.enable)
         self.stop_srv=self.create_service(Trigger,STOP,self.stop)
         self.path=[]
@@ -87,7 +90,7 @@ class Monitor(PoseSubscriber):
             self.gate.stop("Multiple command publishers")
         self.gate.tick()
         data=self.gate.snapshot()
-        data.update({"executing_cycle":self.executing_cycle,"native":self.native,"metrics":self.metrics,"xyz":None,"yaw_deg":None,"path":[]})
+        data.update({"arming":self.arming_last,"executing_cycle":self.executing_cycle,"native":self.native,"metrics":self.metrics,"xyz":None,"yaw_deg":None,"path":[]})
         try:
             s=self.buffer.fresh(timeout=0.,require_clock=True)
             data["xyz"]=s.xyz
@@ -98,6 +101,8 @@ class Monitor(PoseSubscriber):
             data["path"]=self.path
         except RuntimeError:
             data["pose_stale"]=True
+            # A paused failure has no fresh pose; preserve explicitly labelled
+            # last-observed arming data in the GUI, not as live telemetry.
         self.pub.publish(String(data=json.dumps(data)))
 
     def contact_publishers(self):
@@ -135,11 +140,64 @@ def native_pose(stream):
     check_world_heading(rpy[2],before.rpy[2],after.rpy[2])
     return tuple(xyz),rpy[2]
 
-def release_support():
-    info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
-    if "gz.msgs.Empty" not in info:
-        raise RuntimeError("Support release interface unavailable")
-    subprocess.run(["gz","topic","-t",RELEASE,"-m","gz.msgs.Empty","-p"," "],check=True,timeout=10)
+def verify_release_bridge(monitor):
+    deadline=time.monotonic()+30.
+    while time.monotonic()<deadline:
+        count=monitor.release_pub.get_subscription_count()
+        if count>1:
+            raise RuntimeError("Multiple ROS release bridge subscribers")
+        if count==1:
+            try:
+                result=subprocess.run(["gz","topic","--info","--topic",RELEASE],
+                                      check=False,capture_output=True,text=True,timeout=5)
+            except subprocess.TimeoutExpired:
+                result=None
+            if result and result.returncode==0 and "gz.msgs.Empty" in result.stdout:
+                print("PASS: persistent ROS-to-Gazebo detach bridge discovered.",flush=True)
+                return
+        time.sleep(.2)
+    raise RuntimeError("Detach bridge discovery timed out")
+
+def arm_and_settle(node,monitor,nominal,log):
+    stream=monitor.buffer
+    verifier=ArmingVerifier(time.monotonic())
+    def request():
+        sample=supported_pose(stream)
+        verifier.record_attempt(sample.stamp_ns,sample.xyz,sample.rpy,time.monotonic())
+        log("arming.jsonl",{"event":"detach_request","attempt":verifier.attempts,"pose_stamp_ns":sample.stamp_ns,
+                            "xyz":sample.xyz,"rpy":sample.rpy})
+        monitor.gate.arming_detail(f"Detaching support · attempt {verifier.attempts}")
+        print(f"ARMING: detach request {verifier.attempts}; supported xyz={sample.xyz}, rpy={sample.rpy}",flush=True)
+        monitor.release_pub.publish(Empty())
+        return sample.stamp_ns
+    previous=request()
+    _,joint_stamp=node.fresh_state()
+    last_status=None
+    while rclpy.ok():
+        q,joint_stamp=node.fresh_state(joint_stamp)
+        sample=stream.fresh(previous,require_clock=True)
+        previous=sample.stamp_ns
+        err=max(abs(q[n]-nominal[n]) for n in JOINTS)
+        monitor.arming_last={"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy,"joint_error_rad":err,
+                             "release_attempts":verifier.attempts,"phase":last_status}
+        log("arming.jsonl",{"event":"sample",**monitor.arming_last})
+        if abs(sample.stamp_ns-joint_stamp)/1e9>.25:
+            raise RuntimeError("Arming pose/joint sample skew exceeds 0.25 s")
+        status=verifier.observe(sample.stamp_ns,sample.xyz,sample.rpy,err,time.monotonic())
+        if status=="RETRY":
+            previous=request()
+            continue
+        if status!=last_status:
+            print(f"ARMING: {status}; xyz={sample.xyz}, rpy={sample.rpy}, joint error={err:.4f} rad.",flush=True)
+            monitor.gate.arming_detail({"WAITING":"Waiting for measured support release",
+                                      "SETTLING":"Support released; checking settled nominal stance",
+                                      "SETTLED":"Settled; checking foot contacts and standing hold"}[status])
+            last_status=status
+        if status=="SETTLED":
+            log("arming.jsonl",{"event":"settled","release_attempts":verifier.attempts,**verifier.last})
+            return
+        time.sleep(.025)
+    raise RuntimeError("Arming interrupted")
 
 def hold_standing(node,stream,nominal,contact_check,reference):
     xyz,yaw=reference
@@ -222,7 +280,7 @@ def main():
     parent.mkdir(parents=True,exist_ok=True)
     out=Path(args.report_dir) if args.report_dir else Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
-    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json")):
+    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json","arming.jsonl")):
         raise SystemExit("Refusing to overwrite teleop evidence")
     print(f"Teleop evidence directory: {out.resolve()}",flush=True)
     def append(name,data):
@@ -259,6 +317,7 @@ def main():
             raise RuntimeError("Expected one body pose and clock publisher")
         node.move(nominal,"supported nominal pose")
         monitor.contact_publishers()
+        verify_release_bridge(monitor)
         gate.supported()
         print("SUPPORTED: waiting for Enable drive.",flush=True)
         while rclpy.ok() and gate.snapshot()["state"]=="SUPPORTED":
@@ -268,15 +327,12 @@ def main():
             return 130
         supported_pose(stream)
         released=True
-        release_support()
-        settle(node,stream,nominal)
-        if abs(motion_guard(stream).xyz[2]-HEIGHT)<=.015:
-            supported_pose(stream)
-            release_support()
-            settle(node,stream,nominal)
-        xyz,rpy,*_=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
-        if not .34<=xyz[2]<=.38 or max(map(abs,rpy))>.05:
-            raise RuntimeError("Unsupported start is not nominal")
+        arm_and_settle(node,monitor,nominal,append)
+        xyz,rpy,_,_,q=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
+        err=max(abs(q[n]-nominal[n]) for n in JOINTS)
+        if not nominal_start(xyz,rpy,err):
+            raise RuntimeError("Settled pose changed before initial ground-contact verification")
+        print(f"PASS: measured unsupported nominal stance: xyz={xyz}, rpy={rpy}, joint error={err:.4f} rad.",flush=True)
         source=initial_contact_source(monitor.contacts,ground_contacts,time.monotonic())
         def contact_check(legs):
             if source=="native_gazebo":
@@ -334,9 +390,14 @@ def main():
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
         monitor.executing_cycle=None
-        gate.fail(exc)
-        (out/"failure.json").write_text(json.dumps({"reason":str(exc),"state":gate.snapshot(),"pose_stream":stream.diagnostics()},indent=2)+"\n")
-        print(f"FAIL: {exc}",flush=True)
+        last=monitor.arming_last
+        detail=str(exc)
+        if gate.snapshot()["state"]=="ARMING" and last:
+            detail+=f"; z={last['xyz'][2]:.4f} m; max tilt={max(map(abs,last['rpy'])):.4f} rad; attempts={last['release_attempts']}"
+        gate.fail(detail)
+        (out/"failure.json").write_text(json.dumps({"reason":str(exc),"state":gate.snapshot(),"pose_stream":stream.diagnostics(),
+                                                   "last_arming_sample":last},indent=2)+"\n")
+        print(f"FAIL: {detail}",flush=True)
         if released:
             try:
                 subprocess.run(["gz","service","-s",f"/world/{WORLD}/control","--reqtype","gz.msgs.WorldControl",

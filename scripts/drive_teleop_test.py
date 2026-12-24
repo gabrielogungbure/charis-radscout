@@ -53,6 +53,13 @@ def main():
         d.await_state(lambda s:s.get("state")=="SUPPORTED",timeout=150)
         d.call(d.enable)
         d.await_state(lambda s:s.get("state")=="READY")
+        arming=[json.loads(x) for x in (out/"arming.jsonl").read_text().splitlines()]
+        requests=[row for row in arming if row["event"]=="detach_request"]
+        settled=[row for row in arming if row["event"]=="settled"]
+        assert 1<=len(requests)<=5 and len(settled)==1
+        assert settled[0]["release_observed"] and .34<=settled[0]["xyz"][2]<=.38
+        assert max(map(abs,settled[0]["rpy"]))<=.05 and settled[0]["joint_error_rad"]<=.08
+        print("PASS: measured detach transition and settled nominal pose before drive.",flush=True)
         d.neutral()
         # Hold forward past the first cycle and into a second. Then simulate
         # genuine publisher loss by ceasing all nonzero AND neutral traffic.

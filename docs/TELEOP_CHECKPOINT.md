@@ -107,8 +107,7 @@ two-cycle uninterrupted forward walk followed by watchdog stop, proves
 nonzero commands cannot restart without neutral, explicitly stops a left
 turn, verifies forward translation after a turn, reverse and right
 turns, and requires ten-second stable holds. The prior full directional
-regression workflow remains active. Live and local GUI acceptance of
-this new mode are pending. First local test: Normal speed, W held for
+regression workflow remains active. The v0.4.9 [headless acceptance](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51665946754) and [directional regression](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51665946616) passed. The owner GUI startup rejected the initial standing pose. The [arming correction](TELEOP_ARMING_CHECKPOINT.md) addresses release/settle robustness; live and local GUI acceptance of that correction are pending. First local test: Normal speed, W held for
 one/two cycles, release, wait STOPPED, A, release, then W to verify new
 heading. Repeat with S and D, then use the speed slider.
 

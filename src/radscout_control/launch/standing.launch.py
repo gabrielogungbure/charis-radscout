@@ -90,6 +90,13 @@ def configure(context):
                                     ros_type_name="ros_gz_interfaces/msg/Contacts",gz_type_name="gz.msgs.Contacts",direction="GZ_TO_ROS"))
         if len(mapping)!=6:
             raise ValueError("Expected four contact streams")
+        if teleop=="true":
+            # Keep the native Gazebo publisher alive for the entire session.
+            # The operator verifies ROS discovery, pose transition and contacts.
+            mapping.append(dict(ros_topic_name="/radscout/teleop/release",
+                                gz_topic_name="/radscout/standing/release",
+                                ros_type_name="std_msgs/msg/Empty",gz_type_name="gz.msgs.Empty",
+                                direction="ROS_TO_GZ",lazy=False,subscriber_queue=1))
         config=tmp/"bridge.json"
         config.write_text(json.dumps(mapping))
         bridge=Node(package="ros_gz_bridge",executable="parameter_bridge",output="screen",

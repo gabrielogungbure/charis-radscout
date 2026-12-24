@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — v0.4.9.1 verified arming
+
+- Record v0.4.9 successful full CI and owner GUI startup failure after Enable drive.
+- Replace transient native detach publishing with a persistent supported Jazzy ROS-to-Gazebo Empty bridge.
+- Verify measured release, retry only from the supported pose, and require a continuous sampled nominal settling window, contacts and the existing stable hold before READY.
+- Preserve startup samples and concise measured failure details; no gait/physics/stance limit relaxation.
+- 115 offline tests pass; updated live CI and local GUI acceptance pending.
+
 ## Unreleased — v0.4.9 interactive teleoperation
 
 - Record v0.4.8.1 successful full CI and owner-local 51.8 cm wide/normal run.
@@ -7,7 +15,7 @@
 - Accept mutually exclusive bounded body-relative Twist translation or turn demand, quantized to existing validated speed presets.
 - Add monotonic command lease, sticky cycle-boundary stop, verified ten-second hold and neutral re-arm.
 - Cross-check actual relative body motion and signed yaw against native Gazebo poses at each cycle boundary; retain existing gait/foot-contact gates.
-- 106 offline tests pass; new dedicated live ROS/Gazebo trial and legacy regression pending.
+- 106 offline tests passed; dedicated live ROS/Gazebo trial and legacy regression passed. Owner GUI start rejected nominal stance; see v0.4.9.1.
 
 ## Unreleased — v0.4.8.1 rearward knee geometry
 
