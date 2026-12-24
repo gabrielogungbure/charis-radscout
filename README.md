@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.5.0 development — startup reliability.** The owner verified keyboard teleoperation in v0.4.9.1 after closing three lingering Gazebo servers; the [live headless teleoperation CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51684783145) passed. The [startup reliability checkpoint](docs/STARTUP_RELIABILITY.md) adds launch exclusivity, conflicting-process detection, hardware-readiness sequencing and supervised Gazebo shutdown, without modifying the accepted gait. Offline tests pass; v0.5.0 live CI and owner GUI acceptance are pending.
+**v0.5.0 development — startup reliability.** The owner verified keyboard teleoperation in v0.4.9.1 after closing three lingering Gazebo servers; the [live headless teleoperation CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51684783145) passed. The [startup reliability checkpoint](docs/STARTUP_RELIABILITY.md) adds launch exclusivity, conflicting-process detection, hardware-readiness sequencing and supervised Gazebo shutdown, without modifying the accepted gait. The owner subsequently confirmed successful v0.5.0 GUI operation and relaunch. The keyboard update adds arrow-key aliases alongside WASD; offline tests pass and arrow-key GUI acceptance is pending.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

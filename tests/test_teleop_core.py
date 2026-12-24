@@ -5,7 +5,7 @@ from test_crawl_kinematics import model
 import test_quasistatic_step
 from leg_kinematics import JOINTS, LEGS
 from teleop_core import (DriveGate, Command, decode, encode, local_point, native_metrics,
-                         linear_metrics, can_start_cycle, MOTION_PROFILES)
+                         linear_metrics, can_start_cycle, MOTION_PROFILES, KEYS, held_direction)
 from operator_core import SPEEDS, plan_for_speed
 from quasistatic_step import plan_step
 from walk_profile import get_profile
@@ -30,6 +30,34 @@ class TeleopTests(unittest.TestCase):
         self.assertIsNone(self.g.next_cycle())
         self.assertEqual(self.g.snapshot()["state"],"HOLDING")
         self.g.held()
+
+    def test_keyboard_arrow_aliases_match_wasd(self):
+        for wasd, arrow, direction in (
+            ("w", "Up", "forward"), ("a", "Left", "left"),
+            ("s", "Down", "reverse"), ("d", "Right", "right"),
+        ):
+            with self.subTest(arrow=arrow):
+                self.assertEqual(KEYS[wasd], direction)
+                self.assertEqual(KEYS[arrow.lower()], direction)
+                self.assertEqual(decode(encode(KEYS[arrow.lower()], "normal")),
+                                 Command(direction, "normal"))
+        self.assertNotIn("space", KEYS)
+
+    def test_keyboard_aliases_release_independently(self):
+        pressed = {"w": KEYS["w"], "up": KEYS["up"]}
+        self.assertEqual(held_direction(pressed, set()), "forward")
+        pressed.pop("w")
+        self.assertEqual(held_direction(pressed, set()), "forward")
+        pressed.pop("up")
+        self.assertIsNone(held_direction(pressed, set()))
+
+    def test_keyboard_conflicts_and_blocked_keys(self):
+        pressed = {"up": KEYS["up"], "a": KEYS["a"]}
+        self.assertIsNone(held_direction(pressed, set()))
+        self.assertEqual(held_direction(pressed, {"a"}), "forward")
+        self.assertIsNone(held_direction(pressed, set(pressed)))
+        self.assertIsNone(held_direction({"up": KEYS["up"]}, set(), "right"))
+        self.assertEqual(held_direction({"up": KEYS["up"]}, set(), "forward"), "forward")
 
     def test_decode_roundtrip_and_bounds(self):
         for direction in MOTION_PROFILES:

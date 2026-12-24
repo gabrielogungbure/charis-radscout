@@ -15,6 +15,24 @@ ANGULAR_REQUESTS = (.004, .007, .010)
 DEAD_BAND = .0001
 MOTION_PROFILES = {"forward":"wide", "reverse":"reverse", "left":"left", "right":"right"}
 
+# Tk keysym values are normalised to lower case by the panel. Keep aliases
+# separate in the held-key map so releasing one does not release the other.
+KEYS = {
+    "w": "forward", "up": "forward",
+    "a": "left", "left": "left",
+    "s": "reverse", "down": "reverse",
+    "d": "right", "right": "right",
+}
+
+
+def held_direction(pressed, blocked, pointer=None):
+    """One distinct direction only; conflicting requests produce neutral."""
+    directions = {motion for key, motion in pressed.items() if key not in blocked}
+    if pointer:
+        directions.add(pointer)
+    return next(iter(directions)) if len(directions) == 1 else None
+
+
 @dataclass(frozen=True)
 class Command:
     direction: str

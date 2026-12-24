@@ -53,7 +53,9 @@ ros2 launch radscout_control teleop.launch.py
 Check terminal output for exclusive launch, hardware readiness and controller
 activation. Wait for the panel to enable drive. Enable drive, then hold W for
 one or two cycles, release it, and verify standing. Test A and D from the
-robot's own frame (+X forward, +Y left). Stop and close with Ctrl+C in the
+robot's own frame (+X forward, +Y left). With the teleoperation panel focused,
+Up/Left/Down/Right are also aliases for W/A/S/D. Hold to move, release to
+stop at cycle end; Space requests a stop. The arrow keys do not adjust speed. Stop and close with Ctrl+C in the
 launch terminal. Confirm no RadScout Gazebo server remains, then launch again
 without manual process cleanup.
 
@@ -68,7 +70,8 @@ Offline unit tests include synthetic stale and unrelated processes, lock
 exclusion, readiness with missing or claimed joint interfaces, and supervised
 cleanup of a stubborn child process. Live CI includes duplicate-launch
 refusal, clean shutdown/relaunch, and the existing teleoperation sequence.
-Actual Gazebo startup and GUI tests on the reference laptop are still required.
+The owner confirmed successful v0.5.0 operation and relaunch on the reference
+laptop. The keyboard alias update still requires GUI verification.
 
 This release is simulation-only. Faster gait, continuous velocity tracking,
 perception, mapping and the original industrial-style mechanical visual upgrade

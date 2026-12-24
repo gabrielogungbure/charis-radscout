@@ -5,7 +5,8 @@
 - Owner-verified prior checkpoint: keyboard teleoperation with 0.194 m measured translation, three cycles and stable stop.
 - Per-domain launch lock, session-conflict detection, hardware interface readiness before controller activation and bounded supervised Gazebo process-group shutdown.
 - Regression coverage for duplicate launch, clean restart, missing/claimed interfaces and preservation of existing teleoperation behaviour.
-- Package manifest uses valid version 0.5.0. Existing gait and geometry are unchanged. Live and owner acceptance pending.
+- Package manifest uses valid version 0.5.0. Existing gait and geometry are unchanged. Owner confirmed operation and successful relaunch.
+- Keyboard update: Up/Left/Down/Right are aliases for W/A/S/D, with independent held-key tracking, neutral on conflicting directions and unchanged Space stop, focus and speed interlocks. Arrow-key GUI acceptance pending.
 
 ## Unreleased — v0.4.9.1 verified arming
 

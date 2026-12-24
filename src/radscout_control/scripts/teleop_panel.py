@@ -11,9 +11,7 @@ from geometry_msgs.msg import Twist
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from operator_core import SPEEDS
-from teleop_core import encode, ARENA_RADIUS_M
-
-KEYS={"w":"forward","s":"reverse","a":"left","d":"right"}
+from teleop_core import encode, ARENA_RADIUS_M, KEYS, held_direction
 
 class Panel(Node):
     def __init__(self):
@@ -86,9 +84,7 @@ def main():
     active_buttons=[]
     pending=[None]
     def direction():
-        items={v for k,v in pressed.items() if k not in blocked}
-        if pointer[0]:items.add(pointer[0])
-        return next(iter(items)) if len(items)==1 else None
+        return held_direction(pressed, blocked, pointer[0])
     def clear():
         blocked.update(pressed)
         pointer[0]=None
@@ -118,7 +114,7 @@ def main():
         b.bind("<Leave>",lambda e:pointer_up(e) if pointer[0] else None)
         active_buttons.append(b)
     ttk.Button(drive,text="STOP  •  SPACE",command=stop).pack(fill="x",pady=(8,4))
-    ttk.Label(drive,text="Hold a direction to move.\nRelease to stop at cycle end.\nChange speed when standing.",
+    ttk.Label(drive,text="Hold WASD or arrow keys.\nRelease to stop at cycle end.\nChange speed when standing.",
               wraplength=218,justify="left").pack(anchor="w",pady=5)
     path=tk.Canvas(body,bg=surface,highlightthickness=1,highlightbackground="#43545e",width=370,height=340)
     path.pack(side="right",fill="both",expand=True)
@@ -148,7 +144,8 @@ def main():
             release_jobs[k]=root.after(75,release)
             return "break"
     # Intercept direction and stop keys before widget bindings, so Space
-    # cannot activate a focused Enable button or change a focused slider.
+    # cannot activate a focused Enable button or change a focused slider;
+    # arrows must drive the robot instead of changing the slider.
     root.bind_class("DriveKeys","<KeyPress>",key_down)
     root.bind_class("DriveKeys","<KeyRelease>",key_up)
     def install_keys(widget):
