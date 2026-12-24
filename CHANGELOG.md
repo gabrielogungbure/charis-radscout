@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — v0.4.8.1 rearward knee geometry
+
+- Record owner-local successful directional manoeuvres and [full v0.4.8 CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51621802435).
+- Mirror sagittal hip/knee limits and nominal pose so all knees project towards the robot's rear; retain +X forward, hip mounts, feet and dimensions.
+- Select the nonsingular analytical IK branch from the URDF knee limits and update fixed-base flexion test.
+- Verify nominal knee centres, unchanged foot geometry, both IK branches, rejection of ambiguous limits, and unchanged directional gait/velocity gates.
+- 95 offline tests pass; live physics and local GUI acceptance for this geometry are pending.
+
 ## Unreleased — v0.4.8 directional locomotion
 
 - Record v0.4.7 successful Normal/Fast live comparison and owner-local slider acceptance.
@@ -7,7 +15,7 @@
 - Plan rotated foot targets and body yaw using analytic IK, COM support margins and existing joint-speed limits.
 - Verify world-frame reverse translation and signed native Gazebo heading against streamed pose, along with foot placement, centre offset and a stable heading hold.
 - Adapt course markings and operator telemetry to reverse travel or heading displays. Retain the speed slider.
-- 93 offline tests pass; all new live directional trials pending.
+- 93 offline tests passed; full directional CI and owner-local GUI directional trials subsequently passed.
 
 ## Unreleased — v0.4.7.1 speed slider
 

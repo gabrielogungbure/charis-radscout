@@ -14,7 +14,7 @@ from crawl_gait import CYCLES, plan_crawl
 from crawl_metrics import CrawlTracker
 
 
-def model():
+def model(knee_sign=-1):
     robot = ET.Element("robot", name="radscout")
 
     def joint(name, kind, parent, child, xyz, axis=None, bounds=None):
@@ -33,9 +33,9 @@ def model():
         joint(f"{leg}_hip_roll_joint", "revolute", "body_link", f"{leg}_hip_link",
               f"{x} {side*.125} 0", "1 0 0", (-.55, .55))
         joint(f"{leg}_hip_pitch_joint", "revolute", f"{leg}_hip_link", f"{leg}_thigh_link",
-              f"0 {side*.06} 0", "0 1 0", (-1.2, 1.0))
+              f"0 {side*.06} 0", "0 1 0", (-1., 1.2) if knee_sign < 0 else (-1.2, 1.0))
         joint(f"{leg}_knee_joint", "revolute", f"{leg}_thigh_link", f"{leg}_shank_link",
-              "0 0 -.20", "0 1 0", (.05, 2.2))
+              "0 0 -.20", "0 1 0", (-2.2, -.05) if knee_sign < 0 else (.05, 2.2))
         joint(f"{leg}_foot_fixed_joint", "fixed", f"{leg}_shank_link", f"{leg}_foot_link", "0 0 -.20")
     return robot
 
@@ -57,13 +57,35 @@ class CrawlTests(unittest.TestCase):
         rng = random.Random(420)
         for g in self.g.values():
             for _ in range(100):
-                q = (rng.uniform(-.3, .3), rng.uniform(-.85, -.2), rng.uniform(.7, 1.4))
+                q = (rng.uniform(-.3, .3), rng.uniform(.2, .85), rng.uniform(-1.4, -.7))
                 answer = g.inverse(g.forward(q))
                 self.assertLess(math.dist(q, answer), 1e-9)
 
+    def test_rearward_knee_preserves_feet_and_legacy_branch(self):
+        legacy = load_geometries(model(knee_sign=1))
+        for leg, g in self.g.items():
+            q = tuple(self.nominal[n] for n in g.names)
+            old = (q[0], -q[1], -q[2])
+            self.assertEqual(g.knee_sign, -1)
+            self.assertEqual(legacy[leg].knee_sign, 1)
+            self.assertAlmostEqual(g.knee_centre(q)[0] - g.mount[0], -.20 * math.sin(.55))
+            self.assertAlmostEqual(legacy[leg].knee_centre(old)[0] - g.mount[0], .20 * math.sin(.55))
+            self.assertLess(math.dist(g.forward(q), legacy[leg].forward(old)), 1e-9)
+            self.assertLess(math.dist(g.inverse(g.forward(q)), q), 1e-9)
+            self.assertLess(math.dist(legacy[leg].inverse(g.forward(q)), old), 1e-9)
+
+    def test_reject_ambiguous_branches(self):
+        for lower, upper in ((-.5, .5), (0., 2.), (-2., 0.), (-4., -.1)):
+            robot = model()
+            limit = robot.find("joint[@name='fl_knee_joint']/limit")
+            limit.set("lower", str(lower))
+            limit.set("upper", str(upper))
+            with self.assertRaises(ValueError):
+                load_geometries(robot)
+
     def test_reject_invalid_targets(self):
         g = self.g["fl"]
-        for target in [(math.nan, 0., -.3), (.9, .2, -.3), (.17, .125, .1), g.forward((.7, -.55, 1.1))]:
+        for target in [(math.nan, 0., -.3), (.9, .2, -.3), (.17, .125, .1), g.forward((.7, .55, -1.1))]:
             with self.subTest(target=target), self.assertRaises(ValueError):
                 g.inverse(target)
 

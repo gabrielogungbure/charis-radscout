@@ -1,7 +1,7 @@
 name: RadScout directional locomotion
 on:
   push:
-    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed', 'feat/v0.4.8-directional-control']
+    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed', 'feat/v0.4.8-directional-control', 'feat/v0.4.8.1-rearward-knees']
     paths:
       - 'src/**'
       - 'scripts/check_control_fixture.sh'
@@ -60,6 +60,15 @@ jobs:
           set -eo pipefail
           source /opt/ros/jazzy/setup.bash
           colcon build --symlink-install
+      - name: Verify expanded description and rearward knee geometry
+        run: |
+          set -eo pipefail
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          file="$(mktemp --suffix=.urdf)"
+          trap 'rm -f "$file"' EXIT
+          xacro "$(ros2 pkg prefix --share radscout_description)/urdf/radscout.urdf.xacro" -o "$file"
+          python3 tests/validate_expanded_description.py "$file" "$(ros2 pkg prefix --share radscout_description)/config/nominal_pose.json"
       - name: Verify live fixed-base motion and feedback
         run: bash scripts/check_control_fixture.sh
       - name: Verify slow-to-fast selection, reject running changes, Stop/Resume/Stop

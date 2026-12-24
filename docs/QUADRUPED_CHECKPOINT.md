@@ -1,5 +1,7 @@
 # v0.1 checkpoint 3 — Full quadruped description (visual baseline accepted)
 
+> Historical checkpoint: the angles and positive knee branch below refer to the original model. See [v0.4.8.1](REARWARD_KNEE_CHECKPOINT.md) for the revised geometry.
+
 **Evidence (23 December 2026):** the owner supplied an RViz screenshot
 showing the complete connected quadruped in its initial mirrored pose,
 the joint-state slider GUI, and Global Status: OK. The preceding

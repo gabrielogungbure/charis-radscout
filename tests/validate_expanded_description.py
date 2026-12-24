@@ -8,8 +8,8 @@ import xml.etree.ElementTree as ET
 CORNERS = {"fl": (1, 1), "fr": (1, -1), "rl": (-1, 1), "rr": (-1, -1)}
 JOINT_SPECS = {
     "hip_roll": ("body_link", "hip_link", [1., 0., 0.], -0.55, 0.55),
-    "hip_pitch": ("hip_link", "thigh_link", [0., 1., 0.], -1.20, 1.00),
-    "knee": ("thigh_link", "shank_link", [0., 1., 0.], 0.05, 2.20),
+    "hip_pitch": ("hip_link", "thigh_link", [0., 1., 0.], -1.00, 1.20),
+    "knee": ("thigh_link", "shank_link", [0., 1., 0.], -2.20, -0.05),
 }
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -131,6 +131,10 @@ def validate(path: Path, pose_path: Path) -> None:
         assert close_vector(origin("hip_pitch_joint"), [0., side * 0.06, 0.])
         assert close_vector(origin("knee_joint"), [0., 0., -0.20])
         assert close_vector(origin("foot_fixed_joint"), [0., 0., -0.20])
+        pitch = positions[f"{prefix}_hip_pitch_joint"]
+        knee = positions[f"{prefix}_knee_joint"]
+        assert pitch > 0 and knee < 0
+        assert -0.20 * math.sin(pitch) < -0.10  # knee behind the hip in +X convention
 
     body_joint = joints["body_fixed_joint"]
     assert body_joint.get("type") == "fixed"
@@ -151,6 +155,7 @@ def validate(path: Path, pose_path: Path) -> None:
     radius = float(links["fl_foot_link"].find("collision/geometry/sphere").get("radius"))
     print("PASS: 18 links, 12 revolute and 5 fixed joints; axes, limits and analytic inertias.")
     print(f"PASS: mirrored nominal foot geometry; mass {total_mass:.2f} kg; nominal base-to-foot-bottom {abs(z-radius):.3f} m.")
+    print("PASS: all four knees project rearward; +X front mounts unchanged.")
     print("Kinematics only: no contact, balance, collision-free motion or actuator feasibility claim.")
 
 

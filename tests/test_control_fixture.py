@@ -18,7 +18,7 @@ class FixtureSourceTests(unittest.TestCase):
         robot = ET.Element("robot", name="radscout")
         for name in builder.JOINTS:
             joint = ET.SubElement(robot, "joint", name=name, type="revolute")
-            bounds = ("-.55", ".55") if "roll" in name else ("-1.2", "1.0") if "pitch" in name else (".05", "2.2")
+            bounds = ("-.55", ".55") if "roll" in name else ("-1.0", "1.2") if "pitch" in name else ("-2.2", "-.05")
             ET.SubElement(joint, "limit", lower=bounds[0], upper=bounds[1])
         return robot
 

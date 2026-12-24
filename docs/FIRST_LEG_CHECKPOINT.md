@@ -1,5 +1,7 @@
 # v0.1 checkpoint 2 — First articulated leg (visual checkpoint accepted)
 
+> Historical checkpoint: the angles and positive knee branch below refer to the original model. See [v0.4.8.1](REARWARD_KNEE_CHECKPOINT.md) for the revised geometry.
+
 **Evidence:** the owner supplied an RViz screenshot on 23 December 2026
 showing the connected torso and articulated front-left leg, all three joint
 sliders with non-default positions, and Global Status: OK. The

@@ -104,5 +104,5 @@ bash scripts/check_operator_walk.sh full left normal
 bash scripts/check_operator_walk.sh full right normal
 ```
 
-New live acceptance is pending. The model is simulation-only; no
+**Historical v0.4.8 acceptance (24 December 2026):** [full CI passed](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51621802435); the owner confirmed all directions worked. The subsequent [rearward knee geometry](REARWARD_KNEE_CHECKPOINT.md) requires new live acceptance. The model is simulation-only; no
 hardware or nuclear safety claims follow from these tests.

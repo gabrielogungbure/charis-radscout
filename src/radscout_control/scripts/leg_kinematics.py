@@ -1,4 +1,4 @@
-"""Analytical FK/IK for the original RadScout roll-pitch-positive-knee leg.
+"""Analytical FK/IK for the RadScout roll-pitch-knee leg.
 
 Coordinates are body_link axes in metres: +X forwards, +Y left, +Z up.
 No ROS dependency. Geometry and limits are read from the expanded URDF.
@@ -33,6 +33,24 @@ class LegGeometry:
     def names(self):
         return tuple(f"{self.name}_{axis}_joint" for axis in AXES)
 
+    @property
+    def knee_sign(self):
+        lo, hi = self.limits[2]
+        if 0 < lo < hi < math.pi:
+            return 1
+        if -math.pi < lo < hi < 0:
+            return -1
+        raise ValueError(f"{self.name}: knee limits must select one nonsingular branch")
+
+    def knee_centre(self, q):
+        """Knee joint centre in the body frame."""
+        roll, pitch, _ = q
+        x = -self.upper * math.sin(pitch)
+        b = self.upper * math.cos(pitch)
+        y = self.offset * math.cos(roll) + b * math.sin(roll)
+        z = self.offset * math.sin(roll) - b * math.cos(roll)
+        return tuple(m + v for m, v in zip(self.mount, (x, y, z)))
+
     def check_angles(self, q, tolerance=0.0):
         if len(q) != 3 or not all(map(math.isfinite, q)):
             raise ValueError(f"{self.name}: invalid joint angles")
@@ -51,7 +69,7 @@ class LegGeometry:
         return tuple(m + v for m, v in zip(self.mount, (x, y, z)))
 
     def inverse(self, target):
-        """Solve the below-hip branch with a positive knee. Never clip limits."""
+        """Solve the below-hip branch selected by URDF knee limits. Never clip limits."""
         if len(target) != 3 or not all(map(math.isfinite, target)):
             raise ValueError(f"{self.name}: invalid target")
         x, y, z = (value - mount for value, mount in zip(target, self.mount))
@@ -64,7 +82,7 @@ class LegGeometry:
         c = (x*x + b*b - self.upper*self.upper - self.lower*self.lower) / (2*self.upper*self.lower)
         if c < -1.0 - 1e-12 or c > 1.0 + 1e-12:
             raise ValueError(f"{self.name}: unreachable sagittal target")
-        knee = math.acos(min(1., max(-1., c)))  # round-off only; no workspace clipping
+        knee = self.knee_sign * math.acos(min(1., max(-1., c)))  # round-off only; no workspace clipping
         pitch = math.atan2(-x, b) - math.atan2(self.lower*math.sin(knee),
                                                 self.upper + self.lower*math.cos(knee))
         roll = math.atan2(y, -z) - math.atan2(self.offset, b)
@@ -121,10 +139,11 @@ def load_geometries(root):
                 raise ValueError("Invalid URDF limits")
             bounds.append((lo, hi))
             velocities.append(vel)
-        if bounds[2][0] <= 0 or bounds[2][1] >= math.pi:
-            raise ValueError(f"{leg}: solver assumes positive knee branch")
-        geometries[leg] = LegGeometry(leg, mount, offset[1], -upper[2], -lower[2],
-                                      tuple(bounds), tuple(velocities))
+        geometry = LegGeometry(leg, mount, offset[1], -upper[2], -lower[2],
+                               tuple(bounds), tuple(velocities))
+        # Fail closed on a model permitting both branches or a singular knee.
+        _ = geometry.knee_sign
+        geometries[leg] = geometry
     return geometries
 
 

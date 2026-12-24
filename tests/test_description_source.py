@@ -50,6 +50,16 @@ class DescriptionSourceTests(unittest.TestCase):
         expected = {f"{leg}_{joint}_joint" for leg in ("fl", "fr", "rl", "rr")
                     for joint in ("hip_roll", "hip_pitch", "knee")}
         self.assertEqual(set(positions), expected)
+        for leg in ("fl", "fr", "rl", "rr"):
+            self.assertAlmostEqual(positions[f"{leg}_hip_pitch_joint"], .55)
+            self.assertAlmostEqual(positions[f"{leg}_knee_joint"], -1.10)
+        macro = ET.parse(PACKAGE / "urdf/leg.xacro").getroot().find(
+            "{http://www.ros.org/wiki/xacro}macro[@name='radscout_leg']")
+        for suffix, low, high in (("hip_pitch", -1., 1.2), ("knee", -2.2, -.05)):
+            joint = macro.find(f"joint[@name='${{prefix}}_{suffix}_joint']")
+            self.assertEqual(joint.find("axis").get("xyz"), "0 1 0")
+            self.assertEqual(float(joint.find("limit").get("lower")), low)
+            self.assertEqual(float(joint.find("limit").get("upper")), high)
         for left, right in (("fl", "fr"), ("rl", "rr")):
             self.assertEqual(positions[f"{left}_hip_roll_joint"], -positions[f"{right}_hip_roll_joint"])
             for joint in ("hip_pitch", "knee"):

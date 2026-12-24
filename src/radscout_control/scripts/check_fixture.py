@@ -142,7 +142,7 @@ def main():
     # All changes are deliberately small and inside the accepted URDF limits.
     flexed = {n: nominal[n] + (
         (.14 if n.startswith(("fl_", "rl_")) else -.14) if "hip_roll" in n
-        else -.14 if "hip_pitch" in n else .18) for n in JOINTS}
+        else .14 if "hip_pitch" in n else -.18) for n in JOINTS}
     rclpy.init()
     node = FixtureCheck()
     try:

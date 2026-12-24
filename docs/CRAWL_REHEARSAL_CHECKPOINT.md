@@ -1,5 +1,7 @@
 # v0.4.1 — Analytical inverse kinematics and supported crawl rehearsal
 
+> Historical checkpoint: the angles and positive knee branch below refer to the original model. See [v0.4.8.1](REARWARD_KNEE_CHECKPOINT.md) for the revised geometry.
+
 Dependency: the v0.3 stationary standing repeatability checkpoint passed CI
 and the project owner reported passing the local tests. The existing model,
 controller configuration and standing experiments are preserved.
