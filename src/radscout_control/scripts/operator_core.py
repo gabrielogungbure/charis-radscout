@@ -148,11 +148,11 @@ def check_world_pose(world_xyz,odom_before,odom_after, tolerance=.010):
         raise RuntimeError(f"Native Gazebo pose disagrees with odometry: model={world_xyz}; stream={odom_before}, {odom_after}")
 
 
-def world_cycle_advance(previous,current):
+def world_cycle_advance(previous,current,min_advance=.015,max_advance=.065):
     """Verify world translation independently of planned joint motion and odometry."""
     advance=current[0]-previous[0]
     lateral=abs(current[1]-previous[1])
-    if not all(map(math.isfinite,(*previous,*current))) or not .015<=advance<=.065 or lateral>.035:
+    if not all(map(math.isfinite,(*previous,*current))) or not min_advance<=advance<=max_advance or lateral>.035:
         raise RuntimeError(f"Native Gazebo world displacement outside cycle limits: dx={advance:.4f}, dy={lateral:.4f}")
     return advance
 

@@ -7,6 +7,11 @@ source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=78 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST GZ_PARTITION=radscout_standing PYTHONUNBUFFERED=1
 MODE="${1:-full}"
+PROFILE="${2:-wide}"
+[[ "$PROFILE" == short || "$PROFILE" == wide ]] || exit 2
+GOAL=50
+[[ "$PROFILE" == short ]] && GOAL=25
+export PYTHONPATH="$ROOT/src/radscout_control/scripts:${PYTHONPATH:-}"
 [[ "$MODE" == full || "$MODE" == stop ]] || exit 2
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/radscout-standing-${UID}.lock"
 flock -n 9 || { echo "Another standing/walking trial is running."; exit 2; }
@@ -14,7 +19,7 @@ if timeout 8s gz service -l | grep -Fxq '/world/radscout_standing/control'; then
     echo "Close other standing simulation instances."; exit 2
 fi
 mkdir -p "$ROOT/log/radscout-operator-ci"
-OUT="$(mktemp -d "$ROOT/log/radscout-operator-ci/$MODE-XXXXXX")"
+OUT="$(mktemp -d "$ROOT/log/radscout-operator-ci/$MODE-$PROFILE-XXXXXX")"
 echo "Operator evidence directory: $OUT"
 SIM=""
 cleanup() {
@@ -41,7 +46,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 setsid stdbuf -oL -eL timeout --foreground 540s ros2 launch radscout_control walk.launch.py \
-    gui:=false panel:=false exit_on_complete:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
+    profile:="$PROFILE" gui:=false panel:=false exit_on_complete:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
 wait_for_log() {
     for ((i=0;i<120;i++)); do
@@ -59,11 +64,14 @@ if [[ "$MODE" == stop ]]; then
     timeout 20s ros2 service call /radscout/walk/stop std_srvs/srv/Trigger '{}' | tee "$OUT/stop-service.log"
     grep -Fq "success=True" "$OUT/stop-service.log"
     wait_for_log 'PASS: RadScout operator stop and stable hold.'
-    python3 - "$OUT/checkpoint-01.json" <<'PYTEST'
+    python3 - "$PROFILE" "$OUT/checkpoint-01.json" <<'PYTEST'
 import json,sys
-d=json.load(open(sys.argv[1]))
+from walk_profile import get_profile
+p=get_profile(sys.argv[1])
+d=json.load(open(sys.argv[2]))
+assert d["profile"]==p.__dict__
 assert d["state"]=="STOPPED" and d["cycles_completed"]==1, d["state"]
-assert .015<=d["native_world_advance_m"]<=.065
+assert p.min_cycle_m<=d["native_world_advance_m"]<=p.max_cycle_m
 PYTEST
     timeout 20s ros2 service call /radscout/walk/run std_srvs/srv/Trigger '{}' | tee "$OUT/resume-service.log"
     grep -Fq "success=True" "$OUT/resume-service.log"
@@ -76,27 +84,34 @@ PYTEST
         sleep 1
     done
     [[ "$(grep -Fc 'PASS: RadScout operator stop and stable hold.' "$OUT/launch.log" || true)" -eq 2 ]]
-    python3 - "$OUT/checkpoint-01.json" "$OUT/checkpoint-02.json" <<'PYTEST'
+    python3 - "$PROFILE" "$OUT/checkpoint-01.json" "$OUT/checkpoint-02.json" <<'PYTEST'
 import json,sys
-a,b=[json.load(open(p)) for p in sys.argv[1:]]
+from walk_profile import get_profile
+p=get_profile(sys.argv[1])
+a,b=[json.load(open(filename)) for filename in sys.argv[2:]]
+assert a["profile"]==b["profile"]==p.__dict__
 assert b["state"]=="STOPPED" and b["cycles_completed"]==2
 assert b["native_world_start_xyz"]==a["native_world_start_xyz"]
 assert len(b["holds"])==2
 assert b["startup"]["release_attempts"]==a["startup"]["release_attempts"]
-assert .015<=b["native_world_advance_m"]-a["native_world_advance_m"]<=.065
+assert p.min_cycle_m<=b["native_world_advance_m"]-a["native_world_advance_m"]<=p.max_cycle_m
 assert any(c["label"]=="resume after cycle 1" for c in b["world_pose_checks"])
 print("PASS: Stop/Resume/Stop without reset; verified additional world travel.")
 PYTEST
     # The operator remains resumable. The EXIT trap closes this dedicated trial.
 else
     wait "$SIM"
-    grep -Fq 'PASS: RadScout bounded 25 cm forward walk.' "$OUT/launch.log"
-    python3 - "$OUT/summary.json" <<'PYTEST'
+    grep -Fq "PASS: RadScout bounded $GOAL cm forward walk." "$OUT/launch.log"
+    python3 - "$PROFILE" "$OUT/summary.json" <<'PYTEST'
 import json,sys
-d=json.load(open(sys.argv[1]))
+from walk_profile import get_profile
+p=get_profile(sys.argv[1])
+d=json.load(open(sys.argv[2]))
+assert d["profile"]==p.__dict__
 assert d["state"]=="COMPLETE" and d["cycles_completed"]==8
-assert .225<=d["native_world_advance_m"]<=.32
+assert p.min_full_m<=d["native_world_advance_m"]<=p.max_full_m
+assert p.min_full_m<=d["body_advance_m"]<=p.max_full_m
 assert len(d["world_pose_checks"])==10
-assert all(.015<=c["native_world_advance_m"]<=.065 for c in d["cycles"])
+assert all(p.min_cycle_m<=c["native_world_advance_m"]<=p.max_cycle_m for c in d["cycles"])
 PYTEST
 fi

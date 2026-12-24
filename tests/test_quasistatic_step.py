@@ -72,3 +72,21 @@ class StepTests(unittest.TestCase):
         self.m["body_link"]=(100.,(1.,0.,0.))
         with self.assertRaises(ValueError):
             plan_step(self.g,self.m,self.nominal)
+
+    def test_wide_stride_plan_and_scaled_motion(self):
+        from operator_core import scaled_plan
+        stages=plan_step(self.g,self.m,self.nominal,step_m=.060)
+        self.assertEqual(len(stages),13)
+        self.assertEqual(tuple(s.swing for s in stages if s.kind=="lift"),ORDER)
+        self.assertGreater(min(s.min_support_margin for s in stages if s.min_support_margin is not None),.059)
+        self.assertAlmostEqual(stages[-1].body[0],.060)
+        for l,g in self.g.items():
+            self.assertAlmostEqual(stages[-1].feet[l][0]-g.forward([self.nominal[n] for n in g.names])[0],.060)
+        scaled=scaled_plan(stages,self.nominal)
+        self.assertAlmostEqual(sum(s.points[-1][0] for s in scaled),18.)
+        self.assertLess(math.dist(scaled[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
+
+    def test_stride_bounds(self):
+        for stride in (.0,.029,.061,float("nan"),float("inf")):
+            with self.assertRaises(ValueError):
+                plan_step(self.g,self.m,self.nominal,step_m=stride)

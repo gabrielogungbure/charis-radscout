@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.4 development — operator-controlled walking course.** The [three-cycle walk](docs/REPEATED_WALK_CHECKPOINT.md) passed CI and local testing. The [operator walking checkpoint](docs/OPERATOR_WALK_CHECKPOINT.md) adds a visual 25 cm course, streamed contact checks, faster quasi-static gait, Run/Stop controls and live measured path. Dynamic walking and velocity commands remain later gates.
+**v0.4.5 development — wider quasi-static strides.** The owner confirmed visible forward translation and Run/Stop/Resume on the v0.4.4 course. The new [wide-stride checkpoint](docs/WIDE_STRIDE_CHECKPOINT.md) doubles the nominal stride to 60 mm on a 50 cm course, preserves the 30 mm fallback, and uses the same independent native Gazebo displacement, contact and stable-hold checks. Offline planning tests pass; live wide-stride acceptance is pending. Dynamic walking and velocity commands remain later gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 
@@ -68,7 +68,7 @@ LICENSE             MIT licence
 python3 -m unittest discover -s tests -v
 ```
 
-The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. The [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md) introduces bounded joint motion with a fixed chassis. The [standing repeatability checkpoint](docs/STANDING_REPEATABILITY_CHECKPOINT.md) is accepted; the [crawl rehearsal checkpoint](docs/CRAWL_REHEARSAL_CHECKPOINT.md) is accepted; the [unsupported single-cycle step](docs/INDEPENDENT_STEP_CHECKPOINT.md) is accepted; the [three-cycle walking checkpoint](docs/REPEATED_WALK_CHECKPOINT.md) is next. Continuous dynamic walking remains a later test.
+The offline checks verify the project foundation and description source. The [quadruped checkpoint](docs/QUADRUPED_CHECKPOINT.md) describes the one-package ROS build and RViz validation. The [Gazebo spawn checkpoint](docs/GAZEBO_SPAWN_CHECKPOINT.md) documents the new paused import. The [control fixture checkpoint](docs/CONTROL_FIXTURE_CHECKPOINT.md) introduces bounded joint motion with a fixed chassis. The [standing repeatability checkpoint](docs/STANDING_REPEATABILITY_CHECKPOINT.md) is accepted; the [crawl rehearsal checkpoint](docs/CRAWL_REHEARSAL_CHECKPOINT.md) is accepted; the [unsupported single-cycle step](docs/INDEPENDENT_STEP_CHECKPOINT.md) is accepted; the [three-cycle walking checkpoint](docs/REPEATED_WALK_CHECKPOINT.md) and v0.4.4 operator control have been locally accepted. Continuous dynamic walking remains a later test.
 
 ## Safety and scope
 

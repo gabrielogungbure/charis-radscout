@@ -27,6 +27,9 @@ def configure(context):
     if pose_stream not in ("true", "false"):
         raise ValueError("pose_stream must be true or false")
     walk_course = LaunchConfiguration("walk_course").perform(context).lower()
+    walk_profile = LaunchConfiguration("walk_profile").perform(context)
+    if walk_profile not in ("short","wide"):
+        raise ValueError("walk_profile must be short or wide")
     if walk_course not in ("true", "false") or (walk_course=="true" and pose_stream!="true"):
         raise ValueError("walk_course requires pose_stream:=true")
     desc = Path(get_package_share_directory("radscout_description"))
@@ -39,7 +42,7 @@ def configure(context):
                         "--nominal", str(desc / "config/nominal_pose.json"),
                         "--controllers", str(control / "config/fixture_controllers.yaml"),
                         "--baseline", str(gazebo / "worlds/baseline.sdf"),
-                        "--output", str(tmp), "--gui-engine", gui_engine]
+                        "--output", str(tmp), "--gui-engine", gui_engine, "--walk-profile", walk_profile]
         if pose_stream == "true":
             command.append("--pose-stream")
         if walk_course=="true":
@@ -117,6 +120,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="true", description="Start graphical supported-standing experiment"),
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
+        DeclareLaunchArgument("walk_profile",default_value="short",description="Course profile: short or wide"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),
         OpaqueFunction(function=configure),
     ])

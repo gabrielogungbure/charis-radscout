@@ -17,7 +17,12 @@ def configure_operator(context):
     exit_on_complete = LaunchConfiguration("exit_on_complete").perform(context).lower()
     if exit_on_complete not in ("true", "false"):
         raise ValueError("exit_on_complete must be true or false")
-    arguments = ["--report-dir", report_dir] if report_dir else []
+    profile = LaunchConfiguration("profile").perform(context)
+    if profile not in ("short","wide"):
+        raise ValueError("profile must be short or wide")
+    arguments = ["--profile", profile]
+    if report_dir:
+        arguments.extend(["--report-dir", report_dir])
     if exit_on_complete == "true":
         arguments.append("--exit-on-complete")
     operator = Node(package="radscout_control", executable="walk_operator.py",
@@ -40,6 +45,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Show Gazebo"),
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
+        DeclareLaunchArgument("profile",default_value="wide",description="Wide (60 mm) or short (30 mm) stride"),
         DeclareLaunchArgument("panel", default_value="true", description="Show walking panel"),
         DeclareLaunchArgument("report_dir", default_value="", description="Optional fresh evidence directory"),
         DeclareLaunchArgument("exit_on_complete", default_value="false", description="Exit after acceptance"),
@@ -47,7 +53,7 @@ def generate_launch_description():
         SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
         SetEnvironmentVariable("GZ_PARTITION", "radscout_standing"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/standing.launch.py")),
-            launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),"pose_stream":"true","walk_course":"true"}.items()),
+            launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),"pose_stream":"true","walk_course":"true","walk_profile":LaunchConfiguration("profile")}.items()),
         OpaqueFunction(function=configure_operator),
         Node(package="radscout_control", executable="walk_panel.py", output="screen",
              condition=IfCondition(LaunchConfiguration("panel"))),

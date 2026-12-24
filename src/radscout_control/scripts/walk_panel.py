@@ -61,6 +61,8 @@ def main():
         box.pack(side="left",fill="x",expand=True)
         ttk.Label(box,text=title).pack(anchor="w")
         ttk.Label(box,textvariable=value,style="Value.TLabel").pack(anchor="w")
+    profile_text=tk.StringVar(value="Stride and target: waiting for simulator")
+    ttk.Label(outer,textvariable=profile_text).pack(anchor="w",pady=(6,0))
     native=tk.StringVar(value="Gazebo world travel: — (verified at cycle boundaries)")
     ttk.Label(outer,textvariable=native).pack(anchor="w",pady=(8,0))
     plot=tk.Canvas(outer,bg="#1c2933",highlightthickness=1,highlightbackground="#43545e",height=255)
@@ -83,12 +85,14 @@ def main():
         plot.delete("all")
         w,h=max(plot.winfo_width(),1),max(plot.winfo_height(),1)
         left,right,top,bottom=42,w-20,20,h-38
-        xlo,xhi=-.10,.36
+        target=data.get("target_m",.25)
+        xlo,xhi=-.10,target+.12
         ylo,yhi=-.13,.13
         def point(x,y):
             return left+(x-xlo)/(xhi-xlo)*(right-left),bottom-(y-ylo)/(yhi-ylo)*(bottom-top)
-        for i in range(-1,7):
-            x=i*.05
+        tick=.10 if target>.30 else .05
+        for i in range(-1,round(target/tick)+2):
+            x=i*tick
             a,b=point(x,ylo),point(x,yhi)
             plot.create_line(*a,*b,fill="#344550")
             plot.create_text(a[0],bottom+15,text=f"{x*100:.0f}",fill="#b8cad4",font=("DejaVu Sans",9))
@@ -96,7 +100,7 @@ def main():
             a,b=point(xlo,y),point(xhi,y)
             plot.create_line(*a,*b,fill="#344550")
             plot.create_text(left-18,a[1],text=f"{y*100:+.0f}",fill="#b8cad4",font=("DejaVu Sans",9))
-        for x,color,label in ((0,"#f5aa48","START"),(.25,"#66ddcb","GOAL")):
+        for x,color,label in ((0,"#f5aa48","START"),(target,"#66ddcb","GOAL")):
             a,b=point(x,ylo),point(x,yhi)
             plot.create_line(*a,*b,fill=color,dash=(4,4),width=2)
             plot.create_text(a[0],top+9,text=label,fill=color,font=("DejaVu Sans",9,"bold"))
@@ -113,6 +117,7 @@ def main():
         d=node.data
         if d:
             state=d.get("state","")
+            profile_text.set(f"{d.get('profile','short').capitalize()} stride: {d.get('stride_m',.03)*100:.0f} cm | Course: {d.get('target_m',.25)*100:.0f} cm")
             status.set(f"{state} — {d.get('detail','')}")
             x,y=d.get("forward_m"),d.get("lateral_m")
             distance.set(f"{x*100:.1f} cm" if x is not None else "—")

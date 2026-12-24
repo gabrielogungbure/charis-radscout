@@ -101,8 +101,10 @@ class Stage:
     min_support_margin: float | None
 
 
-def plan_step(geometries,masses,nominal):
+def plan_step(geometries,masses,nominal,step_m=STEP_M):
     """World coordinates relative to the nominal standing start, no external support."""
+    if not math.isfinite(step_m) or not .030<=step_m<=.060:
+        raise ValueError("Stride must be within the verified planning envelope of 30–60 mm")
     body=(0.,0.,BODY_HEIGHT_M)
     feet={l:add(body,g.forward([nominal[n] for n in g.names])) for l,g in geometries.items()}
     q0=tuple(nominal[n] for n in JOINTS)
@@ -135,12 +137,12 @@ def plan_step(geometries,masses,nominal):
         stage(f"{l}: transfer weight",l,"shift",centre,feet,3.0)
         target=dict(feet)
         x,y,z=target[l]
-        target[l]=(x+STEP_M/2,y,z+LIFT_M)
+        target[l]=(x+step_m/2,y,z+LIFT_M)
         stage(f"{l}: lift",l,"lift",centre,target,1.5)
         target=dict(feet)
-        target[l]=(x+STEP_M,y,z)
+        target[l]=(x+step_m,y,z)
         stage(f"{l}: place",l,"place",centre,target,1.5)
-    stage("advance body to centre","", "finish",(STEP_M,0.,BODY_HEIGHT_M),feet,3.)
+    stage("advance body to centre","", "finish",(step_m,0.,BODY_HEIGHT_M),feet,3.)
     return stages
 
 def read_pose_retry(query, parse):

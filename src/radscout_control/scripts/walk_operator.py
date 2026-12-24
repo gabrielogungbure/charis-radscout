@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded operator-controlled 25 cm simulation walk; stop at a stable cycle boundary."""
+"""Bounded operator-controlled simulation walk; stop at a stable cycle boundary."""
 import argparse
 import json
 import math
@@ -32,13 +32,15 @@ from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin
 from walk_cycle import cycle_metrics
 from pose_stream import HoldRecorder
-from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
+from walk_profile import get_profile, PROFILES
+from operator_core import WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
 
 
 class WalkMonitor(PoseSubscriber):
-    def __init__(self,gate):
+    def __init__(self,gate,profile):
         super().__init__()
         self.gate=gate
+        self.profile=profile
         self.contacts=ContactBuffer()
         self.origin=None
         self.native_travel=None
@@ -87,7 +89,7 @@ class WalkMonitor(PoseSubscriber):
 
     def publish_telemetry(self):
         values=self.gate.snapshot()
-        values.update({"target_m":TARGET_M,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel,"scene_status":self.scene_status})
+        values.update({"target_m":self.profile.target_m,"profile":self.profile.name,"stride_m":self.profile.stride_m,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel,"scene_status":self.scene_status})
         try:
             sample=self.buffer.fresh(timeout=0.,require_clock=True)
             if self.origin is not None:
@@ -125,10 +127,12 @@ class WalkMonitor(PoseSubscriber):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--profile", choices=tuple(PROFILES), default="short")
     p.add_argument("--auto-run",action="store_true",help="CI mode: request Run automatically")
     p.add_argument("--report-dir",type=Path)
     p.add_argument("--exit-on-complete",action="store_true",help="Exit after all eight cycles and final stable hold (headless regression)")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
+    profile=get_profile(args.profile)
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the dedicated standing simulation environment.")
     parent=Path("log/radscout-operator")
@@ -142,11 +146,12 @@ def main():
     nominal=json.loads((share/"config/nominal_pose.json").read_text())["joint_positions"]
     root=ET.fromstring(xacro.process_file(str(share/"urdf/radscout.urdf.xacro")).toxml())
     g,m=load_geometries(root),mass_properties(root)
-    stages=scaled_plan(plan_step(g,m,nominal),nominal)
+    stages=scaled_plan(plan_step(g,m,nominal,step_m=profile.stride_m),nominal)
     (out/"plan.json").write_text(json.dumps([s.__dict__ for s in stages],indent=2)+"\n")
-    gate=WalkGate()
+    print(f"Profile: {profile.name}; stride={profile.stride_m*1000:.0f} mm; target={profile.target_m*100:.0f} cm; {profile.cycles} cycles.",flush=True)
+    gate=WalkGate(limit=profile.cycles)
     rclpy.init()
-    monitor=WalkMonitor(gate)
+    monitor=WalkMonitor(gate,profile)
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -174,7 +179,7 @@ def main():
     def query_world_pose(label):
         # gz model reads the native Gazebo model state, not the ROS odometry
         # stream or the motion plan. Query only with joints at rest.
-        before=guard(stream,radius=RADIUS_M)
+        before=guard(stream,radius=profile.radius_m)
         raw=""
         retry_notes=[]
         for attempt in range(3):
@@ -195,7 +200,7 @@ def main():
         if retryable_native_pose_response(raw,WORLD):
             raise RuntimeError(f"No native Gazebo model pose for {label} after 3 attempts")
         xyz,rpy=parse_model_pose(raw,WORLD)
-        after=guard(stream,radius=RADIUS_M)
+        after=guard(stream,radius=profile.radius_m)
         row={"label":label,"world_xyz":xyz,"world_rpy":rpy,"odom_before":before.xyz,
              "odom_after":after.xyz,"odom_before_ns":before.stamp_ns,"odom_after_ns":after.stamp_ns,
              "native_query_retries":retry_notes}
@@ -215,7 +220,7 @@ def main():
             row["scene"]={"status":"unavailable","reason":str(exc)}
             monitor.scene_status="unavailable"
             print(f"WARNING: scene pose diagnostic unavailable ({label}): {exc}",flush=True)
-        scene_after=guard(stream,radius=RADIUS_M)
+        scene_after=guard(stream,radius=profile.radius_m)
         check_world_pose(xyz,before.xyz,scene_after.xyz)
         if scene_xyz is not None:
             error=math.dist(scene_xyz,xyz)
@@ -256,7 +261,7 @@ def main():
         startup["release_attempts"]=1
         release_support()
         settle(node,stream,nominal)
-        sample=guard(stream,radius=RADIUS_M)
+        sample=guard(stream,radius=profile.radius_m)
         startup["first_settled_xyz"]=sample.xyz
         # A one-shot transport request can be missed. Retry only if still
         # at the original supported pose, before any gait is sent.
@@ -266,7 +271,7 @@ def main():
             startup["release_attempts"]=2
             release_support()
             settle(node,stream,nominal)
-        start_xyz,start_rpy,start_feet,_,_=observation(node,stream,g,m,radius=RADIUS_M)
+        start_xyz,start_rpy,start_feet,_,_=observation(node,stream,g,m,radius=profile.radius_m)
         startup.update(settled_xyz=start_xyz,settled_rpy=start_rpy)
         print(f"Settled body: xyz={start_xyz}; rpy={start_rpy}",flush=True)
         if not .34<=start_xyz[2]<=.38 or max(map(abs,start_rpy))>.05:
@@ -282,15 +287,15 @@ def main():
         world_origin=query_world_pose("start")
         previous_world=world_origin
         monitor.native_travel=0.
-        for cycle in range(1,CYCLES+1):
-            print(f"Cycle {cycle}/{CYCLES}: walking",flush=True)
+        for cycle in range(1,profile.cycles+1):
+            print(f"Cycle {cycle}/{profile.cycles}: walking",flush=True)
             lifts=placements=0
             for stage in stages:
-                error=run_stage(node,stream,stage,body_samples,cycle,radius=RADIUS_M)
+                error=run_stage(node,stream,stage,body_samples,cycle,radius=profile.radius_m)
                 support=[l for l in LEGS if l!=stage.swing] if stage.kind=="lift" else list(LEGS)
                 # Wait for a fresh positive message, not merely an old cached contact.
                 verify_contacts(support)
-                xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=RADIUS_M)
+                xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=profile.radius_m)
                 record={"cycle":cycle,"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,
                         "max_tracking_error_rad":error,"observed_support_contacts":support,"contact_source":contact_source}
                 records.append(record)
@@ -306,15 +311,15 @@ def main():
                 elif stage.kind=="place":
                     advance=feet[stage.swing][0]-cycle_feet[stage.swing][0]
                     record["estimated_foot_advance_m"]=advance
-                    if advance<.010:
+                    if advance<profile.min_stage_foot_m:
                         raise RuntimeError(f"{stage.label}: insufficient advance {advance}")
                     placements+=1
-            final_xyz,final_rpy,final_feet,_,final_joints=observation(node,stream,g,m,radius=RADIUS_M)
-            metrics=cycle_metrics(cycle_xyz,cycle_feet,final_xyz,final_rpy,final_feet,final_joints,nominal)
+            final_xyz,final_rpy,final_feet,_,final_joints=observation(node,stream,g,m,radius=profile.radius_m)
+            metrics=cycle_metrics(cycle_xyz,cycle_feet,final_xyz,final_rpy,final_feet,final_joints,nominal,profile.min_cycle_m,profile.max_cycle_m,profile.min_foot_m)
             if lifts!=4 or placements!=4:
                 raise RuntimeError("Incomplete cycle")
             world_xyz=query_world_pose(f"cycle {cycle}")
-            world_advance=world_cycle_advance(previous_world,world_xyz)
+            world_advance=world_cycle_advance(previous_world,world_xyz,profile.min_cycle_m,profile.max_cycle_m)
             monitor.native_travel=world_xyz[0]-world_origin[0]
             world_lateral=abs(world_xyz[1]-world_origin[1])
             if world_lateral>.035:
@@ -324,7 +329,7 @@ def main():
             cycles.append({"cycle":cycle,**metrics,"lifts":lifts,"placements":placements,
                            "native_world_xyz":world_xyz,"native_world_advance_m":world_advance,
                            "native_world_cumulative_m":monitor.native_travel})
-            print(f"PASS: cycle {cycle}/{CYCLES}: advance={metrics['body_advance_m']*1000:.1f} mm; "
+            print(f"PASS: cycle {cycle}/{profile.cycles}: advance={metrics['body_advance_m']*1000:.1f} mm; "
                   f"cumulative={(final_xyz[0]-start_xyz[0])*1000:.1f} mm.",flush=True)
             cycle_xyz,cycle_feet=final_xyz,final_feet
             done,stopped=gate.cycle_finished()
@@ -332,10 +337,10 @@ def main():
                 continue
             advance=final_xyz[0]-start_xyz[0]
             lateral=abs(final_xyz[1]-start_xyz[1])
-            if lateral>.035 or (not stopped and (not .225<=advance<=.32 or not .225<=monitor.native_travel<=.32)):
+            if lateral>.035 or (not stopped and (not profile.min_full_m<=advance<=profile.max_full_m or not profile.min_full_m<=monitor.native_travel<=profile.max_full_m)):
                 raise RuntimeError(f"Cumulative displacement outside bounds: odometry={advance}, native={monitor.native_travel}, lateral={lateral}")
             _,joint_stamp=node.fresh_state()
-            hold=HoldRecorder(guard(stream,radius=RADIUS_M),joint_stamp,final_xyz)
+            hold=HoldRecorder(guard(stream,radius=profile.radius_m),joint_stamp,final_xyz)
             hold_samples=hold.samples
             deadline=time.monotonic()+90
             elapsed=0.
@@ -343,7 +348,7 @@ def main():
                 if time.monotonic()>deadline:
                     raise RuntimeError("Hold timed out")
                 q,stamp=node.fresh_state(hold.last_joint)
-                sample=guard(stream,hold.last,radius=RADIUS_M)
+                sample=guard(stream,hold.last,radius=profile.radius_m)
                 elapsed=hold.record(sample,stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
                 time.sleep(.05)
             hold_summary=hold.summary()
@@ -352,12 +357,12 @@ def main():
             if math.dist(held_world,world_xyz)>.015:
                 raise RuntimeError("Native Gazebo pose drift during hold exceeds limit")
             monitor.native_travel=held_world[0]-world_origin[0]
-            if not stopped and not .225<=monitor.native_travel<=.32:
+            if not stopped and not profile.min_full_m<=monitor.native_travel<=profile.max_full_m:
                 raise RuntimeError("Final native world travel outside target range")
             state="STOPPED" if stopped else "COMPLETE"
             holds.append({"after_cycle":cycle,"state":state,"summary":hold_summary,
                           "native_world_xyz":held_world,"samples":hold_samples})
-            summary={"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
+            summary={"profile":profile.__dict__,"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
                      "lateral_drift_m":lateral,"cycles":cycles,"stages":records,"hold":hold_summary,
                      "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.message_counts(),
                      "contact_source":contact_source,"startup":startup,
@@ -373,20 +378,20 @@ def main():
             print(f"METRICS: body advance={advance*1000:.1f} mm; native Gazebo={monitor.native_travel*1000:.1f} mm; lateral={lateral*1000:.1f} mm; "
                   f"hold={hold_summary['duration_s']:.2f}s; observations={hold_summary['observations']}; "
                   f"max pose gap={hold_summary['max_pose_gap_s']:.3f}s.",flush=True)
-            print("PASS: RadScout operator stop and stable hold." if stopped else "PASS: RadScout bounded 25 cm forward walk.",flush=True)
+            print("PASS: RadScout operator stop and stable hold." if stopped else f"PASS: RadScout bounded {profile.target_m*100:.0f} cm forward walk.",flush=True)
             if not stopped:
                 break
             # Stay at the verified stop pose. No support reattach, no reset, no
             # additional motion until the Run service explicitly accepts resume.
             while rclpy.ok() and gate.snapshot()["state"]=="STOPPED":
-                current=guard(stream,radius=RADIUS_M)
+                current=guard(stream,radius=profile.radius_m)
                 if math.dist(current.xyz,final_xyz)>.015:
                     raise RuntimeError("Body drifted from verified stopped position")
                 time.sleep(.2)
             if not rclpy.ok():
                 return 130
             verify_contacts(LEGS)
-            cycle_xyz,cycle_rpy,cycle_feet,_,cycle_joints=observation(node,stream,g,m,radius=RADIUS_M)
+            cycle_xyz,cycle_rpy,cycle_feet,_,cycle_joints=observation(node,stream,g,m,radius=profile.radius_m)
             if math.dist(cycle_xyz,final_xyz)>.015 or max(abs(cycle_joints[n]-nominal[n]) for n in JOINTS)>.08:
                 raise RuntimeError("Resume precondition failed: robot moved away from verified nominal stop")
             resumed_world=query_world_pose(f"resume after cycle {cycle}")
@@ -401,7 +406,7 @@ def main():
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
         gate.set("FAILED",str(exc))
-        (out/"failure.json").write_text(json.dumps({"reason":str(exc),"cycles":cycles,"stages":records,
+        (out/"failure.json").write_text(json.dumps({"profile":profile.__dict__,"reason":str(exc),"cycles":cycles,"stages":records,
             "body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream":stream.diagnostics(),
             "contact_messages":monitor.contacts.message_counts(),"contact_source":contact_source,
             "startup":startup,"holds":holds,"world_pose_checks":world_checks},indent=2)+"\n")

@@ -155,3 +155,23 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(faster[-1].points[-1][1],original[-1].points[-1][1])
         with self.assertRaises(ValueError):
             scaled_plan(original,n,2.)
+
+    def test_wide_profile_goal_and_world_translation(self):
+        from walk_profile import get_profile
+        p=get_profile("wide")
+        self.assertEqual(p.stride_m,.06)
+        self.assertEqual(p.cycles,8)
+        self.assertEqual(p.target_m,.50)
+        self.assertAlmostEqual(world_cycle_advance((0.,0.,.359),(.060,0.,.359),p.min_cycle_m,p.max_cycle_m),.060)
+        for x in (0.,.032,.1):
+            with self.assertRaises(RuntimeError):
+                world_cycle_advance((0.,0.,.359),(x,0.,.359),p.min_cycle_m,p.max_cycle_m)
+        helper=test_standing_source.StandingSourceTests()
+        root=build_standing_world(helper.world(),helper.model(),pose_stream=True,walk_course=True,walk_profile="wide")
+        scale=root.find("world/model[@name='walking_distance_scale']")
+        self.assertEqual(float(scale.findtext(".//visual[@name='goal_line']/pose").split()[0]),p.target_m)
+        self.assertEqual(float(scale.findtext(".//visual[@name='goal_post']/pose").split()[0]),p.target_m)
+        self.assertIsNotNone(scale.find(".//visual[@name='tick_10']"))
+        self.assertFalse(scale.findall(".//collision"))
+        with self.assertRaises(ValueError):
+            get_profile("unvalidated")

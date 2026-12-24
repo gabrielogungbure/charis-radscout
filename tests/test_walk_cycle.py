@@ -48,3 +48,17 @@ class WalkTests(unittest.TestCase):
         for final in ((.045,0,.3594),(.0966,.05,.3594),(.18,0,.3594)):
             with self.assertRaises(RuntimeError):
                 validate_walk(3,self.records(),self.start,final)
+
+    def test_wide_cycle_rejects_short_progress(self):
+        from walk_profile import get_profile
+        p=get_profile("wide")
+        for distance in (.032,.060):
+            final=(distance,0,.3594)
+            feet={l:(q[0]+distance,q[1],q[2]) for l,q in self.feet.items()}
+            args=(self.start,self.feet,final,(0,0,0),feet,self.nominal,self.nominal,
+                  p.min_cycle_m,p.max_cycle_m,p.min_foot_m)
+            if distance==.032:
+                with self.assertRaises(RuntimeError):
+                    cycle_metrics(*args)
+            else:
+                self.assertAlmostEqual(cycle_metrics(*args)["body_advance_m"],distance)

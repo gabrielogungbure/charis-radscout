@@ -19,7 +19,10 @@ POSE_FRAME = "radscout_sim_world"
 BODY_FRAME = "radscout_sim_body"
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2"):
+from walk_profile import get_profile, PROFILES
+
+
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short"):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -71,6 +74,8 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
                            ("odom_publish_frequency", "50"), ("gaussian_noise", "0")):
             ET.SubElement(odom, key).text = value
     if walk_course:
+        target=get_profile(walk_profile).target_m
+        n_ticks=round(target/.05)
         # Visual-only survey markings: no collision or change to floor physics.
         course = ET.SubElement(world, "model", name="walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
@@ -82,20 +87,20 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
             ET.SubElement(m,"diffuse").text=color
-        visual("distance_axis",.125,-.36,.26,.012,"0.1 0.2 0.26 1")
-        for i in range(6):
-            visual(f"tick_{i}",i*.05,-.36,.008,.13 if i in (0,5) else .065,
-                   "0.96 0.64 0.19 1" if i==0 else "0.10 0.76 0.68 1" if i==5 else "0.95 0.95 0.95 1")
+        visual("distance_axis",target/2,-.36,target+.01,.012,"0.1 0.2 0.26 1")
+        for i in range(n_ticks+1):
+            visual(f"tick_{i}",i*.05,-.36,.008,.13 if i in (0,n_ticks) else .065,
+                   "0.96 0.64 0.19 1" if i==0 else "0.10 0.76 0.68 1" if i==n_ticks else "0.95 0.95 0.95 1")
         # Outside feet: long reference ticks at both sides of the robot.
         visual("start_left",0,.36,.012,.14,"0.96 0.64 0.19 1")
-        visual("goal_left",.25,.36,.012,.14,"0.10 0.76 0.68 1")
+        visual("goal_left",target,.36,.012,.14,"0.10 0.76 0.68 1")
         # Upright visual-only survey posts make fixed world positions easier
         # to compare at body height; they never contact or propel the robot.
         visual("start_post",0,-.48,.025,.025,"0.96 0.64 0.19 1",height=.36,z=.18)
-        visual("goal_post",.25,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
+        visual("goal_post",target,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
         # Fixed transverse lines mark BODY CENTRE start and goal, not the front feet.
         visual("start_line",0,0,.014,.86,"0.96 0.64 0.19 1")
-        visual("goal_line",.25,0,.014,.86,"0.10 0.76 0.68 1")
+        visual("goal_line",target,0,.014,.86,"0.10 0.76 0.68 1")
         # Chassis-only visual markers: the physical geometry and inertia are unchanged.
         body=model.find(f"link[@name='{chassis}']")
         visual("front_blue_face",.242,0,.006,.22,"0.08 0.35 0.95 1",
@@ -109,7 +114,7 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
         if camera is not None:
             # View from -Y towards +Y, so world +X is screen-right.
-            camera.text="0.125 -1.85 1.25 0 0.52 1.57079632679"
+            camera.text=f"{target/2} -1.85 1.25 0 0.52 1.57079632679"
     return tree
 
 
@@ -134,6 +139,7 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--pose-stream', action='store_true')
     parser.add_argument('--walk-course', action='store_true')
+    parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
     parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
     import xacro
@@ -145,7 +151,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

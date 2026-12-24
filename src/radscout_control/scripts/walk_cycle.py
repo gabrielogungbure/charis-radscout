@@ -8,14 +8,14 @@ MAX_WALK_ADVANCE_M=.160
 MAX_LATERAL_M=.035
 
 
-def cycle_metrics(start_xyz,start_feet,final_xyz,final_rpy,final_feet,final_joints,nominal):
+def cycle_metrics(start_xyz,start_feet,final_xyz,final_rpy,final_feet,final_joints,nominal, min_advance=.015, max_advance=.065, min_foot_advance=.010):
     advance=final_xyz[0]-start_xyz[0]
     lateral=abs(final_xyz[1]-start_xyz[1])
     foot_advances={l:final_feet[l][0]-start_feet[l][0] for l in LEGS}
     endpoint=max(abs(final_joints[n]-nominal[n]) for n in JOINTS)
     values=[advance,lateral,endpoint,*foot_advances.values(),*final_rpy,*final_xyz]
-    if (not all(map(math.isfinite,values)) or not .015<=advance<=.065 or lateral>MAX_LATERAL_M
-            or min(foot_advances.values())<.010 or endpoint>.08 or max(map(abs,final_rpy))>.12):
+    if (not all(map(math.isfinite,values)) or not min_advance<=advance<=max_advance or lateral>MAX_LATERAL_M
+            or min(foot_advances.values())<min_foot_advance or endpoint>.08 or max(map(abs,final_rpy))>.12):
         raise RuntimeError(f"Final cycle pose/displacement outside bounds: advance={advance:.4f}, "
                            f"lateral={lateral:.4f}, feet={foot_advances}, error={endpoint:.4f}, rpy={final_rpy}")
     return {"body_advance_m":advance,"lateral_drift_m":lateral,

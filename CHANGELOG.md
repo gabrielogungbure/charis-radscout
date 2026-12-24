@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — v0.4.5 wide-stride walking
+
+- Owner confirmed visible world translation and functioning Run/Stop/Resume on v0.4.4.
+- Added bounded 60 mm stride profile and 50 cm visual course; retained 30 mm fallback.
+- Preserved 13-stage weight transfer, 40 mm lift, 1.5x trajectory tempo, contact checks and stable cycle-boundary stopping.
+- Added profile-specific native world and foot-advance acceptance, telemetry, and CI regression for both profiles.
+- Offline tests pass; live wide-stride acceptance pending.
+
 ## Unreleased — v0.4.4 operator-controlled walk
 
 - Recorded owner-local three-cycle acceptance.
