@@ -17,6 +17,17 @@ FAST_DESIGN_JOINT_SPEED=1.10
 MAX_JOINT_SPEED=1.2
 
 
+
+def speed_slider_target(index,state,selected,request_pending=False):
+    """Map a released slider thumb to a preset, never to an arbitrary tempo."""
+    if request_pending or state not in ("READY","STOPPED"):
+        return None
+    if type(index) is not int or not 0<=index<len(SPEEDS):
+        return None
+    target=SPEEDS[index]
+    return target if target!=selected else None
+
+
 class WalkGate:
     def __init__(self, limit=CYCLES, speed="normal"):
         if speed not in SPEEDS:

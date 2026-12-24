@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — v0.4.7.1 speed slider
+
+- Replace three speed radio buttons with a three-position slider snapping to Slow, Normal and Fast.
+- Send preset selections on release and reflect server-selected speed; retain the READY/STOPPED interlock.
+- Add offline slider mapping and interlock regression. No gait geometry, timing presets, controllers or acceptance bounds changed.
+- Record owner-local v0.4.7 Fast result: 1.029 m travel, 11.1 mm absolute lateral drift, 12/12 cycles, 0.0047 m/s verified average; stable standing.
+
 ## Unreleased — v0.4.7 variable-speed locomotion
 
 - Record v0.4.6 one-metre CI and owner-local acceptance.

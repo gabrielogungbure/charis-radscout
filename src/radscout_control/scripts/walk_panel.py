@@ -8,6 +8,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
+from operator_core import SPEEDS, speed_slider_target
 
 
 class PanelNode(Node):
@@ -17,7 +18,7 @@ class PanelNode(Node):
         self.create_subscription(String,"/radscout/walk/telemetry",self.telemetry,10)
         self.run=self.create_client(Trigger,"/radscout/walk/run")
         self.stop=self.create_client(Trigger,"/radscout/walk/stop")
-        self.speed_clients={s:self.create_client(Trigger,f"/radscout/walk/speed/{s}") for s in ("slow","normal","fast")}
+        self.speed_clients={s:self.create_client(Trigger,f"/radscout/walk/speed/{s}") for s in SPEEDS}
 
     def telemetry(self,msg):
         try:
@@ -37,8 +38,8 @@ def main():
         rclpy.shutdown()
         return 1
     root.title("RadScout | Walking control")
-    root.geometry("690x655")
-    root.minsize(600,590)
+    root.geometry("690x690")
+    root.minsize(600,610)
     root.configure(bg="#101820")
     styles=ttk.Style()
     styles.theme_use("clam")
@@ -47,8 +48,6 @@ def main():
     styles.configure("Heading.TLabel",font=("DejaVu Sans",18,"bold"),foreground="#f3f7f8")
     styles.configure("Value.TLabel",font=("DejaVu Sans",24,"bold"),foreground="#66ddcb")
     styles.configure("TButton",font=("DejaVu Sans",11,"bold"),padding=10)
-    styles.configure("TRadiobutton",background="#101820",foreground="#dce4e8",font=("DejaVu Sans",11))
-    styles.map("TRadiobutton",background=[("active","#1c2933")],foreground=[("disabled","#77858e")])
     outer=ttk.Frame(root,padding=18)
     outer.pack(fill="both",expand=True)
     ttk.Label(outer,text="RadScout walking control",style="Heading.TLabel").pack(anchor="w")
@@ -70,9 +69,21 @@ def main():
     ttk.Label(outer,textvariable=native).pack(anchor="w",pady=(8,0))
     speed_row=ttk.Frame(outer)
     speed_row.pack(fill="x",pady=(10,0))
-    ttk.Label(speed_row,text="Gait speed").pack(side="left",padx=(0,12))
-    speed_var=tk.StringVar(value="")
-    speed_buttons={}
+    ttk.Label(speed_row,text="Gait speed").pack(anchor="w")
+    slider_value=tk.IntVar(value=1)
+    dragging=[False]
+    speed_slider=tk.Scale(speed_row,from_=0,to=len(SPEEDS)-1,resolution=1,
+                          orient="horizontal",variable=slider_value,showvalue=False,
+                          length=420,sliderlength=28,width=12,highlightthickness=0,
+                          bg="#101820",fg="#dce4e8",troughcolor="#43545e",
+                          activebackground="#66ddcb",relief="flat",borderwidth=0,
+                          state="disabled",takefocus=True)
+    speed_slider.pack(fill="x",pady=(2,0))
+    slider_labels=ttk.Frame(speed_row)
+    slider_labels.pack(fill="x",padx=7)
+    for i,name in enumerate(SPEEDS):
+        slider_labels.columnconfigure(i,weight=1,uniform="speed")
+        ttk.Label(slider_labels,text=name.capitalize()).grid(row=0,column=i,sticky=("w","", "e")[i])
     speed_detail=tk.StringVar(value="Choose speed when ready or stopped.")
     ttk.Label(outer,textvariable=speed_detail).pack(anchor="w",pady=(5,0))
     timing_text=tk.StringVar(value="Verified average velocity: —  |  Active time: —")
@@ -88,11 +99,27 @@ def main():
             return
         pending[0]=client.call_async(Trigger.Request())
         feedback.set("Sending command…")
-    for name in ("slow","normal","fast"):
-        btn=ttk.Radiobutton(speed_row,text=name.capitalize(),variable=speed_var,value=name,
-                            command=lambda selected=name:request(node.speed_clients[selected]),state="disabled")
-        btn.pack(side="left",padx=(0,16))
-        speed_buttons[name]=btn
+    def begin_adjust(_event):
+        if str(speed_slider.cget("state"))=="normal":
+            dragging[0]=True
+
+    def commit_speed(_event):
+        # Request once on drag/key release. Programmatic telemetry sync
+        # only updates the IntVar; it never sends a service call.
+        dragging[0]=False
+        target=speed_slider_target(slider_value.get(),node.data.get("state"),
+                                   node.data.get("speed"),pending[0] is not None)
+        if target is not None:
+            request(node.speed_clients[target])
+
+    def cancel_adjust(_event):
+        dragging[0]=False
+
+    speed_slider.bind("<ButtonPress-1>",begin_adjust,add="+")
+    speed_slider.bind("<ButtonRelease-1>",commit_speed,add="+")
+    speed_slider.bind("<KeyPress>",begin_adjust,add="+")
+    speed_slider.bind("<KeyRelease>",commit_speed,add="+")
+    speed_slider.bind("<FocusOut>",cancel_adjust,add="+")
     run=ttk.Button(controls,text="▶  Run",command=lambda:request(node.run),state="disabled")
     stop=ttk.Button(controls,text="■  Stop at cycle end",command=lambda:request(node.stop),state="disabled")
     run.pack(side="left",fill="x",expand=True,padx=(0,5))
@@ -134,15 +161,20 @@ def main():
         d=node.data
         if d:
             state=d.get("state","")
-            speed_var.set(d.get("speed","normal"))
+            selected=d.get("speed","normal")
+            can_adjust=(state in ("READY","STOPPED") and pending[0] is None
+                        and all(c.service_is_ready() for c in node.speed_clients.values()))
+            speed_slider.configure(state="normal" if can_adjust else "disabled")
+            if not can_adjust:
+                dragging[0]=False
+            if not dragging[0] and pending[0] is None and selected in SPEEDS:
+                slider_value.set(SPEEDS.index(selected))
             info=d.get("speed_plan",{})
             if "planned_cycle_s" in info:
-                speed_detail.set(f"{speed_var.get().capitalize()} · {info['planned_cycle_s']:.1f} s planned per cycle (select while ready or stopped)")
+                speed_detail.set(f"{selected.capitalize()} · {info['planned_cycle_s']:.1f} s planned per cycle (adjust while ready or stopped)")
             avg=d.get("verified_avg_mps")
             if avg is not None:
                 timing_text.set(f"Verified avg: {avg:.4f} m/s  |  Active: {d['active_sim_s']:.1f} s sim / {d['active_wall_s']:.1f} s wall")
-            for name,btn in speed_buttons.items():
-                btn.configure(state="normal" if state in ("READY","STOPPED") and pending[0] is None and node.speed_clients[name].service_is_ready() else "disabled")
             profile_text.set(f"{d.get('profile','short').capitalize()} stride: {d.get('stride_m',.03)*100:.0f} cm | Course: {d.get('target_m',.25)*100:.0f} cm")
             status.set(f"{state} — {d.get('detail','')}")
             x,y=d.get("forward_m"),d.get("lateral_m")

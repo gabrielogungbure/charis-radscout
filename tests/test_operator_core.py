@@ -281,3 +281,15 @@ class OperatorTests(unittest.TestCase):
         for values in ((1,1,1.,2.,.08),(1,2,3.,2.,.08),(1,2,1.,2.,0.)):
             with self.assertRaises(RuntimeError):
                 cycle_timing(*values)
+
+    def test_speed_slider_snaps_only_to_known_presets(self):
+        from operator_core import speed_slider_target
+        self.assertEqual(speed_slider_target(0,"READY","normal"),"slow")
+        self.assertEqual(speed_slider_target(1,"READY","slow"),"normal")
+        self.assertEqual(speed_slider_target(2,"STOPPED","normal"),"fast")
+        self.assertIsNone(speed_slider_target(1,"READY","normal"))
+        self.assertIsNone(speed_slider_target(2,"READY","normal",request_pending=True))
+        for state in ("STARTUP","RUNNING","STOP_PENDING","HOLDING","COMPLETE","FAILED"):
+            self.assertIsNone(speed_slider_target(2,state,"normal"))
+        for position in (-1,3,.5,True,"fast"):
+            self.assertIsNone(speed_slider_target(position,"READY","normal"))

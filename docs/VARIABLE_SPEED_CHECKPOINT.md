@@ -35,14 +35,15 @@ source install/setup.bash
 ros2 launch radscout_control walk.launch.py profile:=long speed:=normal gui_engine:=ogre
 ```
 
-The panel displays three speed preset selectors (Slow, Normal, Fast), the
+The v0.4.7.1 panel displays a three-position speed slider (Slow, Normal, Fast), the
 selected planned cycle duration, verified average forward speed in m/s,
 and active simulated and wall time. The course reference, native Gazebo
 position, live measured path and Run/Stop/Resume are retained. Select a
 preset only while READY or after Stop has completed its 10 s stable hold
 and shows STOPPED. Speed is locked during the cycle, STOP_PENDING, and
-HOLDING. A discrete selector is intentional: arbitrary intermediate
-speed values and live mid-cycle retiming are not validated.
+HOLDING. The slider snaps to the three validated planning presets and sends a speed
+request on release (mouse or keyboard). Arbitrary intermediate speed values
+and live mid-cycle retiming are not validated.
 
 To compare speeds, first complete the one-metre course at Normal, then
 restart in a fresh simulation at Fast. Set the initial preset using
@@ -59,9 +60,17 @@ measured with a monotonic clock over those active intervals. Metrics update
 at verified cycle boundaries; they are not instantaneous joint velocity or
 body velocity. No estimate is displayed before the first valid cycle.
 
+## Owner-local Fast trial
+
+The owner reported a successful v0.4.7 GUI trial on the one-metre course:
+102.9 cm native world travel, 11.1 mm absolute lateral drift, 12/12 cycles,
+COMPLETE/stable standing, Scene: match, average 0.0047 m/s, 218.2 s active
+simulation time and 239.5 s active wall time (panel display precision).
+The slider-only patch does not change the accepted gait plans.
+
 ## Verification
 
-- All 86 offline tests pass: bounded retiming for all three stride profiles,
+- All 87 offline tests pass: bounded retiming for all three stride profiles,
   unchanged joint positions/body and foot endpoints, locked speed selection,
   timing validation, and previous controls/pose/contact checks.
 - All existing live stable pose, support margin, contact, joint tracking,
