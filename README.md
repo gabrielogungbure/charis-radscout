@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.9.1 development — verified teleop arming.** The v0.4.9 dedicated live headless [teleoperation CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51665946754) and [directional regression CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51665946616) passed. The owner reported an unsupported-start rejection in the Gazebo GUI after Enable drive. The [arming correction](docs/TELEOP_ARMING_CHECKPOINT.md) keeps a persistent release bridge, verifies actual downward movement and a continuous nominal settling interval, and records measured startup evidence. The ROS manifest packaging error in the first archive is corrected (control package 0.4.10). All 116 offline tests pass; corrected live and owner GUI acceptance are pending. Existing gait and controller bounds are unchanged.
+**v0.5.0 development — startup reliability.** The owner verified keyboard teleoperation in v0.4.9.1 after closing three lingering Gazebo servers; the [live headless teleoperation CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51684783145) passed. The [startup reliability checkpoint](docs/STARTUP_RELIABILITY.md) adds launch exclusivity, conflicting-process detection, hardware-readiness sequencing and supervised Gazebo shutdown, without modifying the accepted gait. Offline tests pass; v0.5.0 live CI and owner GUI acceptance are pending.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 
@@ -36,7 +36,7 @@ The project starts with CPU/integrated-graphics-compatible experiments and verif
 | v0.2 | Gazebo world and verified robot spawning |
 | v0.3 | Controllers and repeatable standing stability |
 | v0.4 | Analytical IK, supported rehearsal, stable walking and stopping |
-| v0.5 | Sensor integration and TF |
+| v0.5 | Locomotion reliability, improved gait and velocity control, then sensor integration and TF |
 | v0.6 | Mapping and navigation |
 | v0.7 | Synthetic survey and inspection data |
 | v0.8 | Supervised autonomous inspection mission |

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.0 — Startup reliability (development)
+
+- Owner-verified prior checkpoint: keyboard teleoperation with 0.194 m measured translation, three cycles and stable stop.
+- Per-domain launch lock, session-conflict detection, hardware interface readiness before controller activation and bounded supervised Gazebo process-group shutdown.
+- Regression coverage for duplicate launch, clean restart, missing/claimed interfaces and preservation of existing teleoperation behaviour.
+- Package manifest uses valid version 0.5.0. Existing gait and geometry are unchanged. Live and owner acceptance pending.
+
 ## Unreleased — v0.4.9.1 verified arming
 
 - Record v0.4.9 successful full CI and owner GUI startup failure after Enable drive.

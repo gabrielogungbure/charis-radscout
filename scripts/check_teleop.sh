@@ -21,7 +21,7 @@ cleanup() {
     trap - EXIT
     if [[ -n "$SIM" ]]; then
         kill -INT -- "-$SIM" 2>/dev/null || true
-        sleep 2
+        sleep 5
         kill -TERM -- "-$SIM" 2>/dev/null || true
         sleep 1
         kill -KILL -- "-$SIM" 2>/dev/null || true

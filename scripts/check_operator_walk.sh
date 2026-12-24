@@ -31,7 +31,7 @@ cleanup() {
             kill -INT -- "-$pid" 2>/dev/null || true
         fi
     done
-    sleep 2
+    sleep 5
     for pid in "$SIM"; do
         if [[ -n "$pid" ]]; then
             kill -TERM -- "-$pid" 2>/dev/null || true

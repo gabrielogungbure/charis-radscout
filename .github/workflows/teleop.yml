@@ -1,10 +1,11 @@
 name: RadScout teleoperation acceptance
 on:
   push:
-    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming']
+    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup']
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'
+      - 'scripts/check_startup.sh'
       - 'scripts/drive_teleop_test.py'
       - 'tests/**'
       - '.github/workflows/teleop.yml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'
+      - 'scripts/check_startup.sh'
       - 'scripts/drive_teleop_test.py'
       - 'tests/**'
       - '.github/workflows/teleop.yml'
@@ -78,6 +80,8 @@ jobs:
           trap 'rm -f "$file"' EXIT
           xacro "$(ros2 pkg prefix --share radscout_description)/urdf/radscout.urdf.xacro" -o "$file"
           python3 tests/validate_expanded_description.py "$file" "$(ros2 pkg prefix --share radscout_description)/config/nominal_pose.json"
+      - name: Verify duplicate launch refusal and clean relaunch
+        run: bash scripts/check_startup.sh
       - name: Verify live continuous teleoperation, timeout, re-arm and arbitrary heading
         run: bash scripts/check_teleop.sh
       - name: Preserve diagnostics
