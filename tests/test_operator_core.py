@@ -6,7 +6,7 @@ import time
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src/radscout_control/scripts"))
-from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan
+from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan, initial_contact_source
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import plan_step
 from test_crawl_kinematics import model
@@ -47,6 +47,33 @@ class OperatorTests(unittest.TestCase):
         c.ingest("fl",[])
         with self.assertRaises(RuntimeError):
             c.wait(LEGS,a,timeout=.01)
+
+    def test_native_contact_fallback_requires_no_ros_messages_and_positive_native_check(self):
+        c=ContactBuffer()
+        checked=[]
+        def verified(legs):
+            checked.extend(legs)
+        self.assertEqual(initial_contact_source(c,verified,time.monotonic(),timeout=.01),"native_gazebo")
+        self.assertEqual(checked,list(LEGS))
+        def missing(legs):
+            raise RuntimeError("Native foot contact missing")
+        with self.assertRaisesRegex(RuntimeError,"Native foot contact missing"):
+            initial_contact_source(c,missing,time.monotonic(),timeout=.01)
+
+    def test_partial_or_negative_contact_stream_never_uses_fallback(self):
+        c=ContactBuffer()
+        c.ingest("fl",[])
+        called=[]
+        with self.assertRaisesRegex(RuntimeError,"Missing fresh named contact"):
+            initial_contact_source(c,lambda legs:called.append(legs),time.monotonic(),timeout=.01)
+        self.assertEqual(called,[])
+
+    def test_positive_ros_stream_is_preferred(self):
+        c=ContactBuffer()
+        after=time.monotonic()
+        for leg in LEGS:
+            c.ingest(leg,[(f"radscout::{leg}_shank::foot","ground::floor::floor_collision")])
+        self.assertEqual(initial_contact_source(c,lambda _:self.fail("Unexpected fallback"),after,timeout=.01),"ros_stream")
 
     def test_visual_course_has_no_collisions(self):
         helper=test_standing_source.StandingSourceTests()

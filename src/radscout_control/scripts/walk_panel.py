@@ -136,6 +136,8 @@ def main():
     root.after(100,update)
     try:
         root.mainloop()
+    except KeyboardInterrupt:
+        pass
     finally:
         node.destroy_node()
         if rclpy.ok():

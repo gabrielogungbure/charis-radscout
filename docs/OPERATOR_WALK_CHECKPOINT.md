@@ -90,3 +90,33 @@ The live CI Run/Stop and full-walk tests now start the actual
 `walk.launch.py` entry point with `gui:=false panel:=false`, rather
 than manually starting the operator in a separate process. The GUI
 itself still requires owner-side visual verification.
+
+
+## GUI start/contact diagnostic correction
+
+The owner confirmed the previous 8-cycle test reached COMPLETE, then
+reported that the integrated launch reached READY but exited at initial
+contact validation with all four contact samples absent. Absence of a
+ROS contact message is not evidence of floor contact or of loss of
+contact. The new startup sequence:
+
+- Waits for the four ROS contact publisher endpoints before READY.
+- Verifies descent to the existing nominal standing height after support
+  release; one repeat release is allowed only at the original supported
+  pose, before any gait command.
+- Waits up to 12 wall seconds for fresh named ROS contacts. If and only
+  if no contact messages at all were received, verifies all four feet
+  directly from the Gazebo contact sensors, using the earlier standing
+  and step acceptance method. A session using native contacts repeats
+  the fresh parallel sensor queries at every stage and after final hold;
+  no contact verification is skipped. Partial or negative ROS evidence
+  fails rather than switching source. The native method does not claim
+  ROS stream timing or receipt-window coverage.
+- Records the settled pose, release attempts, and contact source in
+  evidence. On a handled local test failure, the operator rejects further
+  commands and retains the failure panel and requests a simulator pause
+  if release was attempted. CI still exits on failure.
+
+No change to planned stride, walking trajectory, or locomotion
+acceptance limits. The precise cause of the original absent streams
+requires the new diagnostic evidence on the owner's machine.

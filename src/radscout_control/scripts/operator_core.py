@@ -101,6 +101,10 @@ class ContactBuffer:
             self.counts[leg]+=1
             self.condition.notify_all()
 
+    def message_counts(self):
+        with self.condition:
+            return dict(self.counts)
+
     def wait(self,legs,after,timeout=5.):
         deadline=time.monotonic()+timeout
         with self.condition:
@@ -114,3 +118,18 @@ class ContactBuffer:
                 if now>=deadline:
                     raise RuntimeError(f"Missing fresh named contact evidence: {dict(zip(legs,samples))}")
                 self.condition.wait(min(.05,deadline-now))
+
+
+def initial_contact_source(buffer, native_check, after, timeout=12.):
+    """Choose one verified contact source for a run; absence is never evidence."""
+    try:
+        buffer.wait(LEGS, after, timeout=timeout)
+    except RuntimeError:
+        # Only allow the native Gazebo route when the ROS contact bridge has
+        # delivered no messages whatsoever. Partial, stale or negative ROS
+        # evidence must not be silently ignored.
+        if any(buffer.message_counts().values()):
+            raise
+        native_check(LEGS)  # raises unless all four actual contacts are observed
+        return "native_gazebo"
+    return "ros_stream"

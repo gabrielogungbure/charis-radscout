@@ -24,14 +24,14 @@ from std_srvs.srv import Trigger
 from ros_gz_interfaces.msg import Contacts
 import xacro
 
-from build_standing import WORLD, RELEASE, POSE_TOPIC, POSE_FRAME
-from check_step import PoseSubscriber, guard, supported_pose, settle, run_stage, observation
+from build_standing import WORLD, HEIGHT, RELEASE, POSE_TOPIC, POSE_FRAME
+from check_step import PoseSubscriber, guard, supported_pose, settle, run_stage, observation, ground_contacts
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin
 from walk_cycle import cycle_metrics
 from pose_stream import HoldRecorder
-from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan
+from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source
 
 
 class WalkMonitor(PoseSubscriber):
@@ -52,6 +52,19 @@ class WalkMonitor(PoseSubscriber):
             self.sub_contacts.append(self.create_subscription(Contacts,f"/radscout/walk/contact/{leg}",
                 self.contact_callback(leg),qos_profile_sensor_data))
         self.create_timer(.20,self.publish_telemetry)
+
+    def wait_contact_publishers(self):
+        """Graph readiness is not positive contact evidence."""
+        deadline=time.monotonic()+30.
+        while time.monotonic()<deadline:
+            counts={l:self.count_publishers(f"/radscout/walk/contact/{l}") for l in LEGS}
+            if any(n>1 for n in counts.values()):
+                raise RuntimeError(f"Multiple contact publishers: {counts}")
+            if all(n==1 for n in counts.values()):
+                print(f"PASS: four ROS contact bridge publishers discovered: {counts}",flush=True)
+                return counts
+            time.sleep(.2)
+        raise RuntimeError(f"Contact bridge publisher discovery timed out: {counts}")
 
     def contact_callback(self,leg):
         def callback(msg):
@@ -138,6 +151,22 @@ def main():
     body_samples=[]
     hold_samples=[]
     stopped=False
+    contact_source=None
+    startup={}
+    def verify_contacts(legs):
+        if contact_source=="native_gazebo":
+            ground_contacts(legs)
+        elif contact_source=="ros_stream":
+            monitor.contacts.wait(legs,time.monotonic())
+        else:
+            raise RuntimeError("Contact verification source not established")
+
+    def release_support():
+        info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
+        if "gz.msgs.Empty" not in info:
+            raise RuntimeError("Support release interface unavailable")
+        subprocess.run(["gz","topic","-t",RELEASE,"-m","gz.msgs.Empty","-p"," "],check=True,timeout=10)
+
     try:
         node.verify_controllers()
         monitor.check_publishers()
@@ -145,6 +174,7 @@ def main():
         if any(monitor.count_publishers(t)!=1 for t in (POSE_TOPIC,"/clock")):
             raise RuntimeError("Expected one pose and simulation clock publisher")
         node.move(nominal,"supported nominal pose")
+        startup["contact_publishers"]=monitor.wait_contact_publishers()
         gate.set("READY","Ready: click Run")
         print("READY: waiting for Run command.",flush=True)
         if args.auto_run:
@@ -157,16 +187,32 @@ def main():
             time.sleep(.10)
         # Only release after an explicit Run or the deliberate CI auto-run option.
         supported_pose(stream)
-        info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
-        if "gz.msgs.Empty" not in info:
-            raise RuntimeError("Support release interface unavailable")
-        subprocess.run(["gz","topic","-t",RELEASE,"-m","gz.msgs.Empty","-p"," "],check=True,timeout=10)
-        released=True
+        print("Releasing simulation support; no gait commands yet.",flush=True)
+        released=True  # release attempted; pause on any subsequent failure
+        startup["release_attempts"]=1
+        release_support()
         settle(node,stream,nominal)
-        monitor.contacts.wait(LEGS,time.monotonic())
+        sample=guard(stream,radius=RADIUS_M)
+        startup["first_settled_xyz"]=sample.xyz
+        # A one-shot transport request can be missed. Retry only if still
+        # at the original supported pose, before any gait is sent.
+        if abs(sample.xyz[2]-HEIGHT)<=.015:
+            supported_pose(stream)
+            print("WARNING: body still at supported height; repeating release once.",flush=True)
+            startup["release_attempts"]=2
+            release_support()
+            settle(node,stream,nominal)
         start_xyz,start_rpy,start_feet,_,_=observation(node,stream,g,m,radius=RADIUS_M)
+        startup.update(settled_xyz=start_xyz,settled_rpy=start_rpy)
+        print(f"Settled body: xyz={start_xyz}; rpy={start_rpy}",flush=True)
         if not .34<=start_xyz[2]<=.38 or max(map(abs,start_rpy))>.05:
-            raise RuntimeError("Standing start is not nominal")
+            raise RuntimeError(f"Standing start is not nominal after release: {start_xyz}, {start_rpy}")
+        def native_check(legs):
+            print("WARNING: no ROS contact messages; checking actual Gazebo contact sensors directly.",flush=True)
+            ground_contacts(legs)
+        contact_source=initial_contact_source(monitor.contacts,native_check,time.monotonic())
+        startup["contact_source"]=contact_source
+        print(f"PASS: all four start contacts verified via {contact_source}.",flush=True)
         monitor.origin=start_xyz
         cycle_xyz,cycle_feet=start_xyz,start_feet
         for cycle in range(1,CYCLES+1):
@@ -176,10 +222,10 @@ def main():
                 error=run_stage(node,stream,stage,body_samples,cycle,radius=RADIUS_M)
                 support=[l for l in LEGS if l!=stage.swing] if stage.kind=="lift" else list(LEGS)
                 # Wait for a fresh positive message, not merely an old cached contact.
-                monitor.contacts.wait(support,time.monotonic())
+                verify_contacts(support)
                 xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=RADIUS_M)
                 record={"cycle":cycle,"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,
-                        "max_tracking_error_rad":error,"observed_support_contacts":support}
+                        "max_tracking_error_rad":error,"observed_support_contacts":support,"contact_source":contact_source}
                 records.append(record)
                 if math.dist((xyz[0]-cycle_xyz[0],xyz[1]-cycle_xyz[1]),stage.body[:2])>.065:
                     raise RuntimeError(f"{stage.label}: body failed weight transfer: {xyz}")
@@ -224,11 +270,12 @@ def main():
             elapsed=hold.record(sample,stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
             time.sleep(.05)
         hold_summary=hold.summary()
-        monitor.contacts.wait(LEGS,time.monotonic())
+        verify_contacts(LEGS)
         state="STOPPED" if stopped else "COMPLETE"
         summary={"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
                  "lateral_drift_m":lateral,"cycles":cycles,"stages":records,"hold":hold_summary,
-                 "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.counts,
+                 "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.message_counts(),
+                 "contact_source":contact_source,"startup":startup,
                  "body_pose_samples":body_samples,"hold_samples":hold_samples}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         gate.set(state,"Stable standing verified")
@@ -245,13 +292,23 @@ def main():
         gate.set("FAILED",str(exc))
         (out/"failure.json").write_text(json.dumps({"reason":str(exc),"cycles":cycles,"stages":records,
             "body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream":stream.diagnostics(),
-            "contact_messages":monitor.contacts.counts},indent=2)+"\n")
+            "contact_messages":monitor.contacts.message_counts(),"contact_source":contact_source,
+            "startup":startup},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
         if released:
             try:
                 subprocess.run(["gz","service","-s",f"/world/{WORLD}/control","--reqtype","gz.msgs.WorldControl",
                     "--reptype","gz.msgs.Boolean","--timeout","3000","--req","pause: true"],timeout=5,check=False)
             except subprocess.SubprocessError:
+                pass
+        if not args.auto_run and not args.exit_on_complete:
+            print("Session failed; no further gait commands. Failure evidence retained. Close with Ctrl+C.",flush=True)
+            # Preserve the FAILED telemetry and paused simulation for diagnosis.
+            # No commands can re-enter RUNNING from FAILED.
+            try:
+                while rclpy.ok():
+                    time.sleep(.2)
+            except KeyboardInterrupt:
                 pass
         return 1
     except KeyboardInterrupt:
