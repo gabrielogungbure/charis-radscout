@@ -84,3 +84,7 @@ independently measured force/position data. Dynamic balance, turning,
 reversal, autonomous navigation and one-metre trials remain future gates.
 This is a simulation-only engineering research experiment, not a hardware
 or nuclear deployment control system.
+
+## Owner acceptance
+
+The owner passed the GUI trial: 32.2, 32.3 and 32.2 mm per cycle; cumulative 96.7 mm, lateral 1.5 mm, roll/pitch 0.0002 rad maximum, 197 observations over 10.02 simulated seconds, maximum gap 0.060 s, no reported late/duplicate pose/clock packets. Proceed to [operator-controlled walking](OPERATOR_WALK_CHECKPOINT.md).

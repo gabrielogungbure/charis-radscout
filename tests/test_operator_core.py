@@ -1,0 +1,71 @@
+"""Offline checks for bounded operator gates and measured contact evidence."""
+from pathlib import Path
+import json
+import sys
+import time
+import unittest
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src/radscout_control/scripts"))
+from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan
+from leg_kinematics import LEGS, JOINTS, load_geometries
+from quasistatic_step import plan_step
+from test_crawl_kinematics import model
+from build_standing import build_standing_world
+import test_standing_source
+
+
+class OperatorTests(unittest.TestCase):
+    def test_run_stop_cycle_boundary(self):
+        g=WalkGate()
+        self.assertFalse(g.run()[0])
+        g.set("READY","ready")
+        self.assertTrue(g.run()[0])
+        self.assertFalse(g.run()[0])
+        self.assertTrue(g.stop()[0])
+        self.assertEqual(g.cycle_finished(),(True,True))
+        self.assertEqual(g.snapshot()["completed"],1)
+        self.assertEqual(g.snapshot()["state"],"HOLDING")
+        self.assertFalse(g.run()[0])
+
+    def test_bounded_eight_cycles(self):
+        g=WalkGate()
+        g.set("READY","ready")
+        g.run()
+        for _ in range(7):
+            self.assertEqual(g.cycle_finished(),(False,False))
+        self.assertEqual(g.cycle_finished(),(True,False))
+
+    def test_contact_freshness_and_wrong_collision(self):
+        c=ContactBuffer()
+        a=time.monotonic()
+        for l in LEGS:
+            c.ingest(l,[(f"radscout::{l}_shank::foot","ground::floor::floor_collision")])
+        self.assertEqual(set(c.wait(LEGS,a,timeout=.01)),set(LEGS))
+        with self.assertRaises(RuntimeError):
+            c.wait(LEGS,time.monotonic()+1,timeout=.01)
+        self.assertFalse(contact_pair("fl",[("radscout::fr_shank::foot","ground::floor::floor_collision")]))
+        c.ingest("fl",[])
+        with self.assertRaises(RuntimeError):
+            c.wait(LEGS,a,timeout=.01)
+
+    def test_visual_course_has_no_collisions(self):
+        helper=test_standing_source.StandingSourceTests()
+        root=build_standing_world(helper.world(),helper.model(),pose_stream=True,walk_course=True)
+        scale=root.find("world/model[@name='walking_distance_scale']")
+        self.assertIsNotNone(scale)
+        self.assertEqual(len(scale.findall(".//collision")),0)
+        self.assertGreaterEqual(len(scale.findall(".//visual")),9)
+
+    def test_scaled_plan_remains_bounded(self):
+        g=load_geometries(model())
+        masses={"body_link":(5.,(0,0,0))}
+        for l in LEGS:
+            for k,v in zip(("hip","thigh","shank","foot"),[(.32,(0,g[l].offset/2,0)),(.60,(0,0,-.1)),(.36,(0,0,-.1)),(.08,(0,0,0))]):
+                masses[f"{l}_{k}_link"]=v
+        n=json.loads((ROOT/"src/radscout_description/config/nominal_pose.json").read_text())["joint_positions"]
+        original=plan_step(g,masses,n)
+        faster=scaled_plan(original,n)
+        self.assertAlmostEqual(sum(s.points[-1][0] for s in faster),18.)
+        self.assertEqual(faster[-1].points[-1][1],original[-1].points[-1][1])
+        with self.assertRaises(ValueError):
+            scaled_plan(original,n,2.)

@@ -1,0 +1,116 @@
+"""Simulation-only bounded walking session, contact receipt checks and trajectory scaling."""
+from dataclasses import replace
+import math
+import threading
+import time
+
+from leg_kinematics import LEGS, JOINTS
+
+CYCLES=8
+TARGET_M=.25
+RADIUS_M=.42
+TEMPO=1.5
+
+
+class WalkGate:
+    def __init__(self, limit=CYCLES):
+        self.lock=threading.RLock()
+        self.limit=limit
+        self.state="STARTUP"
+        self.completed=0
+        self.detail="Waiting for controller and pose stream"
+
+    def set(self,state,detail):
+        with self.lock:
+            self.state,self.detail=state,detail
+
+    def run(self):
+        with self.lock:
+            if self.state!="READY":
+                return False,"Run requires a fresh, ready simulation."
+            self.state="RUNNING"
+            self.detail="Run accepted"
+            return True,self.detail
+
+    def stop(self):
+        with self.lock:
+            if self.state not in ("RUNNING","STOP_PENDING"):
+                return False,"No walking cycle is running."
+            self.state="STOP_PENDING"
+            self.detail="Stop requested; completing current cycle"
+            return True,self.detail
+
+    def cycle_finished(self):
+        with self.lock:
+            if self.state not in ("RUNNING","STOP_PENDING"):
+                raise RuntimeError("Cycle finished outside running state")
+            self.completed+=1
+            if self.completed>self.limit:
+                raise RuntimeError("Cycle budget exceeded")
+            stop=self.state=="STOP_PENDING"
+            done=stop or self.completed==self.limit
+            if done:
+                self.state="HOLDING"
+                self.detail="Verifying stable hold"
+            return done,stop
+
+    def snapshot(self):
+        with self.lock:
+            return {"state":self.state,"completed":self.completed,"limit":self.limit,"detail":self.detail}
+
+
+def scaled_plan(stages,nominal,tempo=TEMPO):
+    if not 1<=tempo<=TEMPO:
+        raise ValueError("Unsupported walking tempo")
+    qprev=tuple(nominal[n] for n in JOINTS)
+    result=[]
+    for stage in stages:
+        points=[]
+        tprev=0.
+        for t,q in stage.points:
+            ts=round(t/tempo,6)
+            if ts<=tprev or max(abs(a-b)/(ts-tprev) for a,b in zip(q,qprev))>1.2:
+                raise ValueError("Rescaled trajectory exceeds joint velocity limit")
+            points.append((ts,q))
+            tprev,qprev=ts,q
+        result.append(replace(stage,points=tuple(points)))
+    return result
+
+
+def contact_pair(leg,pairs):
+    # Each subscription is dedicated to the identified spherical foot collision.
+    for a,b in pairs:
+        if (("ground" in a and "floor_collision" in a and leg+"_" in b) or
+            ("ground" in b and "floor_collision" in b and leg+"_" in a)):
+            return True
+    return False
+
+
+class ContactBuffer:
+    """Fresh positive named contact receipt windows; no inference from an absent message."""
+    def __init__(self):
+        self.condition=threading.Condition()
+        self.samples={}
+        self.counts={l:0 for l in LEGS}
+
+    def ingest(self,leg,pairs,receipt=None):
+        pairs=tuple(pairs)
+        with self.condition:
+            self.samples[leg]=(time.monotonic() if receipt is None else receipt,
+                               contact_pair(leg,pairs),pairs)
+            self.counts[leg]+=1
+            self.condition.notify_all()
+
+    def wait(self,legs,after,timeout=5.):
+        deadline=time.monotonic()+timeout
+        with self.condition:
+            while True:
+                now=time.monotonic()
+                samples=[self.samples.get(l) for l in legs]
+                if all(s is not None and s[1] and s[0]>=after and now-s[0]<=.5 for s in samples):
+                    times=[s[0] for s in samples]
+                    if max(times)-min(times)<=.30:
+                        return dict(zip(legs,times))
+                if now>=deadline:
+                    raise RuntimeError(f"Missing fresh named contact evidence: {dict(zip(legs,samples))}")
+                self.condition.wait(min(.05,deadline-now))

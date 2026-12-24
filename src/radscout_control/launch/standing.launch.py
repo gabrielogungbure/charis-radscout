@@ -1,5 +1,7 @@
 """Launch the standing experiment with the body initially supported."""
 from pathlib import Path
+import json
+import xml.etree.ElementTree as ET
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +23,9 @@ def configure(context):
     pose_stream = LaunchConfiguration("pose_stream").perform(context).lower()
     if pose_stream not in ("true", "false"):
         raise ValueError("pose_stream must be true or false")
+    walk_course = LaunchConfiguration("walk_course").perform(context).lower()
+    if walk_course not in ("true", "false") or (walk_course=="true" and pose_stream!="true"):
+        raise ValueError("walk_course requires pose_stream:=true")
     desc = Path(get_package_share_directory("radscout_description"))
     control = Path(get_package_share_directory("radscout_control"))
     gazebo = Path(get_package_share_directory("radscout_gazebo"))
@@ -34,6 +39,8 @@ def configure(context):
                         "--output", str(tmp)]
         if pose_stream == "true":
             command.append("--pose-stream")
+        if walk_course=="true":
+            command.append("--walk-course")
         subprocess.run(command, check=True, timeout=90)
         description = (tmp / "standing.urdf").read_text()
     except BaseException:
@@ -57,8 +64,28 @@ def configure(context):
     bridge_arguments = ["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
     if pose_stream == "true":
         bridge_arguments.append("/radscout/standing/body_odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry")
-    bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", output="screen",
-                  arguments=bridge_arguments)
+    if walk_course=="true":
+        # Use exact generated sensor link names, not assumptions about SDF lumping.
+        mapping=[
+            dict(ros_topic_name="/clock",gz_topic_name="/clock",ros_type_name="rosgraph_msgs/msg/Clock",gz_type_name="gz.msgs.Clock",direction="GZ_TO_ROS"),
+            dict(ros_topic_name="/radscout/standing/body_odometry",gz_topic_name="/radscout/standing/body_odometry",ros_type_name="nav_msgs/msg/Odometry",gz_type_name="gz.msgs.Odometry",direction="GZ_TO_ROS")]
+        robot=ET.parse(tmp/"standing.sdf").find("world/model[@name='radscout']")
+        for link in robot.findall("link"):
+            for sensor in link.findall("sensor[@type='contact']"):
+                name=sensor.get("name")
+                leg=name[:2]
+                topic=f"/world/radscout_standing/model/radscout/link/{link.get('name')}/sensor/{name}/contact"
+                mapping.append(dict(ros_topic_name=f"/radscout/walk/contact/{leg}",gz_topic_name=topic,
+                                    ros_type_name="ros_gz_interfaces/msg/Contacts",gz_type_name="gz.msgs.Contacts",direction="GZ_TO_ROS"))
+        if len(mapping)!=6:
+            raise ValueError("Expected four contact streams")
+        config=tmp/"bridge.json"
+        config.write_text(json.dumps(mapping))
+        bridge=Node(package="ros_gz_bridge",executable="parameter_bridge",output="screen",
+                    parameters=[{"config_file":str(config)}])
+    else:
+        bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", output="screen",
+                      arguments=bridge_arguments)
     spawner = Node(package="controller_manager", executable="spawner", output="screen",
                    arguments=["joint_state_broadcaster", "fixture_trajectory", "-c",
                               "/controller_manager", "--controller-manager-timeout", "90",
@@ -86,5 +113,6 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Start graphical supported-standing experiment"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
+        DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),
         OpaqueFunction(function=configure),
     ])

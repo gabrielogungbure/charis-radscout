@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.3 development — repeated unsupported forward walking.** The [single-cycle step](docs/INDEPENDENT_STEP_CHECKPOINT.md) passed CI, owner-local headless validation and owner-reported GUI testing. The next [three-cycle walking checkpoint](docs/REPEATED_WALK_CHECKPOINT.md) evaluates successive forward movement with a single support release and final hold. Continuous dynamic walking and velocity-command control remain later gates.
+**v0.4.4 development — operator-controlled walking course.** The [three-cycle walk](docs/REPEATED_WALK_CHECKPOINT.md) passed CI and local testing. The [operator walking checkpoint](docs/OPERATOR_WALK_CHECKPOINT.md) adds a visual 25 cm course, streamed contact checks, faster quasi-static gait, Run/Stop controls and live measured path. Dynamic walking and velocity commands remain later gates.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

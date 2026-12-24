@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — v0.4.4 operator-controlled walk
+
+- Recorded owner-local three-cycle acceptance.
+- Added bounded eight-cycle walking course, 1.5x tempo, fresh streamed contact checks, real ROS Run/Stop services and verified final hold.
+- Added visual-only course markings, companion panel, measured distance and path topic.
+
 ## Unreleased — v0.4.3 repeated unsupported walking
 
 - Recorded CI and local headless/GUI acceptance of v0.4.2.

@@ -62,10 +62,10 @@ class PoseSubscriber(Node):
                            (p.x,p.y,p.z),(q.x,q.y,q.z,q.w),publisher=info.get("publisher_gid"))
 
 
-def guard(stream,previous=-1):
+def guard(stream,previous=-1,radius=.23):
     sample=stream.fresh(previous,require_clock=True)
     xyz,rpy=sample.xyz,sample.rpy
-    if not .27<=xyz[2]<=.44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>.23:
+    if not .27<=xyz[2]<=.44 or max(map(abs,rpy))>.22 or math.hypot(*xyz[:2])>radius:
         raise RuntimeError(f"Unsupported body outside motion guard: {xyz}, {rpy}")
     return sample
 
@@ -101,7 +101,7 @@ def ground_contacts(legs):
         raise RuntimeError(f"Missing required foot-floor contact evidence: {dict(zip(legs,ok))}")
 
 
-def run_stage(node,stream,stage,body_samples,cycle=1):
+def run_stage(node,stream,stage,body_samples,cycle=1,radius=.23):
     goal=FollowJointTrajectory.Goal()
     goal.trajectory.joint_names=list(JOINTS)
     for t,q in stage.points:
@@ -130,14 +130,14 @@ def run_stage(node,stream,stage,body_samples,cycle=1):
         previous=-1
         while not result.done():
             rclpy.spin_once(node,timeout_sec=.1)
-            sample=guard(stream)
+            sample=guard(stream,radius=radius)
             if sample.stamp_ns>previous:
                 body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,
                                      "xyz":sample.xyz,"rpy":sample.rpy})
                 previous=sample.stamp_ns
             if time.monotonic()>deadline or (errors and max(errors)>.18):
                 raise RuntimeError(f"{stage.label}: timeout or excessive feedback error")
-        sample=guard(stream)
+        sample=guard(stream,radius=radius)
         body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy})
         r=result.result()
         if r.status!=GoalStatus.STATUS_SUCCEEDED or r.result.error_code!=0:
@@ -154,12 +154,12 @@ def run_stage(node,stream,stage,body_samples,cycle=1):
         raise
 
 
-def observation(node,stream,g,m):
+def observation(node,stream,g,m,radius=.23):
     # Independent Gazebo body pose + fresh measured joint positions; foot and
     # COM coordinates are reconstructed rather than independently measured.
     _,stamp=node.fresh_state()
     q,joint_stamp=node.fresh_state(stamp)
-    sample=guard(stream)
+    sample=guard(stream,radius=radius)
     if abs(sample.stamp_ns-joint_stamp)/1e9>.25:
         raise RuntimeError('Body pose and joint state stamps differ by more than 0.25 s')
     xyz,rpy=sample.xyz,sample.rpy

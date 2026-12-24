@@ -19,7 +19,7 @@ POSE_FRAME = "radscout_sim_world"
 BODY_FRAME = "radscout_sim_body"
 
 
-def build_standing_world(baseline, converted, pose_stream=False):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -65,6 +65,28 @@ def build_standing_world(baseline, converted, pose_stream=False):
                            ("odom_topic", POSE_TOPIC), ("dimensions", "3"),
                            ("odom_publish_frequency", "50"), ("gaussian_noise", "0")):
             ET.SubElement(odom, key).text = value
+    if walk_course:
+        # Visual-only survey markings: no collision or change to floor physics.
+        course = ET.SubElement(world, "model", name="walking_distance_scale")
+        ET.SubElement(course, "static").text = "true"
+        link = ET.SubElement(course, "link", name="scale")
+        def visual(name, x, y, sx, sy, color):
+            v=ET.SubElement(link,"visual",name=name)
+            ET.SubElement(v,"pose").text=f"{x} {y} 0.002 0 0 0"
+            ET.SubElement(ET.SubElement(ET.SubElement(v,"geometry"),"box"),"size").text=f"{sx} {sy} 0.003"
+            m=ET.SubElement(v,"material")
+            ET.SubElement(m,"ambient").text=color
+            ET.SubElement(m,"diffuse").text=color
+        visual("distance_axis",.125,-.36,.26,.012,"0.1 0.2 0.26 1")
+        for i in range(6):
+            visual(f"tick_{i}",i*.05,-.36,.008,.13 if i in (0,5) else .065,
+                   "0.96 0.64 0.19 1" if i==0 else "0.10 0.76 0.68 1" if i==5 else "0.95 0.95 0.95 1")
+        # Outside feet: long reference ticks at both sides of the robot.
+        visual("start_left",0,.36,.012,.14,"0.96 0.64 0.19 1")
+        visual("goal_left",.25,.36,.012,.14,"0.10 0.76 0.68 1")
+        camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
+        if camera is not None:
+            camera.text="1.1 -1.25 1.15 0 0.48 2.37"
     return tree
 
 
@@ -88,6 +110,7 @@ def main():
     for key in ("description", "nominal", "controllers", "baseline", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--pose-stream', action='store_true')
+    parser.add_argument('--walk-course', action='store_true')
     args = parser.parse_args()
     import xacro
     robot = ET.fromstring(xacro.process_file(str(args.description)).toxml())
@@ -98,7 +121,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

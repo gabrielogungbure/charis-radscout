@@ -1,0 +1,76 @@
+# v0.4.4 — Operator-controlled 25 cm walking experiment
+
+The v0.4.3 three-cycle walk passed owner testing: 96.7 mm forward
+displacement, 1.5 mm lateral drift, 0.0002 rad maximum sampled roll/pitch,
+197 pose observations in 10.02 simulated seconds and 0.060 s maximum gap.
+CI recorded 96.6 mm and 1.6 mm drift. This branch retains that accepted
+revision and adds an opt-in simulated walking course.
+
+## Run locally
+
+Stop the previous Gazebo launch. Extract a fresh workspace and build:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+```
+
+The small companion control panel uses Ubuntu's Python Tk package. Check
+with `python3 -c 'import tkinter'`; if missing, install
+`sudo apt install python3-tk` once. No new GPU is needed.
+
+```bash
+ros2 launch radscout_control walk.launch.py
+```
+
+Gazebo and the RadScout Walking Control window open together. Wait for
+READY, then click Run. The amber floor marks denote the start, teal marks
+the 25 cm reference, white ticks 5 cm increments. No collision shapes or
+forces are added by the course. The panel displays measured forward travel,
+lateral drift, cycle count and a top-down actual pose path. ROS
+`/radscout/walk/path` is nav_msgs/Path in frame radscout_sim_world; it can
+also be displayed in RViz with that fixed frame.
+
+Click **Stop at cycle end** during a walk to finish the current 13-stage
+cycle, return to nominal stance and verify a ten-second hold. Stop is not
+an emergency stop, instant pause, or real-world hardware safety mechanism.
+One run is allowed per fresh simulator; after COMPLETED or STOPPED,
+restart the launch to run again. The full run automatically stops after
+eight cycles. Do not run check_step.py or another simulation concurrently.
+
+For terminal-only control, start with `panel:=false`, then in a second
+terminal source ROS and the workspace and set
+`ROS_DOMAIN_ID=78 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`. Call:
+
+```bash
+ros2 service call /radscout/walk/run std_srvs/srv/Trigger '{}'
+ros2 service call /radscout/walk/stop std_srvs/srv/Trigger '{}'
+```
+
+Only call Stop during movement. It is handled at the next cycle boundary.
+
+## Implementation and acceptance
+
+- Eight successive 30 mm planned strides (240 mm nominal; near 250 mm
+  expected from prior results). Same analytic IK, COM margins and motion
+  order, with 1.5x tempo validated against 1.2 rad/s segment speed bound.
+- Separate live ROS contact streams from four actual Gazebo foot sensors;
+  require fresh named ground contact messages after each trajectory stage.
+  These are receipt-time contact windows, not continuous force measurements.
+- Maintain the earlier pose/clock checks and per-cycle lift, COM, joint,
+  placement and displacement acceptance. Expand only the experimental
+  world-radius guard to 0.42 m for the longer bounded course.
+- Full completion: eight complete cycles, cumulative measured displacement
+  225–320 mm, <=35 mm lateral drift, nominal stance and 10 s verified hold.
+- Commanded stop: finish current cycle, no new cycle, preserve contact and
+  final hold evidence. Headless CI sends the real ROS Run and Stop services.
+- Reports preserve the plan, per-cycle and stage measurements, contact
+  message counts, pose/clock diagnostics and sampled hold.
+
+`bash scripts/check_operator_walk.sh full` runs headless full acceptance;
+`bash scripts/check_operator_walk.sh stop` verifies Stop in a fresh world.
+No real robot or dynamic feedback balance, /cmd_vel, turning, obstacle
+avoidance or safety-rated stop is implemented. The faster mode remains
+quasi-static with short measurement holds rather than dynamic uninterrupted
+locomotion.
