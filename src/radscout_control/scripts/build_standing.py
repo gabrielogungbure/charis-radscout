@@ -70,10 +70,10 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         course = ET.SubElement(world, "model", name="walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
         link = ET.SubElement(course, "link", name="scale")
-        def visual(name, x, y, sx, sy, color):
+        def visual(name, x, y, sx, sy, color, height=.003, z=.002):
             v=ET.SubElement(link,"visual",name=name)
-            ET.SubElement(v,"pose").text=f"{x} {y} 0.002 0 0 0"
-            ET.SubElement(ET.SubElement(ET.SubElement(v,"geometry"),"box"),"size").text=f"{sx} {sy} 0.003"
+            ET.SubElement(v,"pose").text=f"{x} {y} {z} 0 0 0"
+            ET.SubElement(ET.SubElement(ET.SubElement(v,"geometry"),"box"),"size").text=f"{sx} {sy} {height}"
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
             ET.SubElement(m,"diffuse").text=color
@@ -84,6 +84,10 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         # Outside feet: long reference ticks at both sides of the robot.
         visual("start_left",0,.36,.012,.14,"0.96 0.64 0.19 1")
         visual("goal_left",.25,.36,.012,.14,"0.10 0.76 0.68 1")
+        # Upright visual-only survey posts make fixed world positions easier
+        # to compare at body height; they never contact or propel the robot.
+        visual("start_post",0,-.48,.025,.025,"0.96 0.64 0.19 1",height=.36,z=.18)
+        visual("goal_post",.25,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
         camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
         if camera is not None:
             camera.text="1.1 -1.25 1.15 0 0.48 2.37"

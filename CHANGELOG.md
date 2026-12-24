@@ -7,6 +7,7 @@
 - Added visual-only course markings, companion panel, measured distance and path topic.
 - Corrected operator ROS argument parsing and expanded live CI to exercise the integrated walking launch. Recorded owner-reported walking distance, cycles and subsequent COMPLETE state.
 - Added contact publisher readiness, supported-height release retry, verified native contact fallback only for a completely absent ROS stream, and retained local failure diagnostics.
+- Added verified Stop/Resume, native Gazebo model pose comparisons at rest, visual survey posts, and integrated Stop/Resume/Stop CI acceptance.
 
 ## Unreleased — v0.4.3 repeated unsupported walking
 

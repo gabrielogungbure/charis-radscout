@@ -6,7 +6,7 @@ import time
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src/radscout_control/scripts"))
-from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan, initial_contact_source
+from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import plan_step
 from test_crawl_kinematics import model
@@ -26,6 +26,35 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(g.snapshot()["completed"],1)
         self.assertEqual(g.snapshot()["state"],"HOLDING")
         self.assertFalse(g.run()[0])
+
+    def test_resume_only_after_verified_stop_preserves_cycle_count(self):
+        g=WalkGate(limit=2)
+        g.set("READY","ready")
+        g.run()
+        g.stop()
+        self.assertEqual(g.cycle_finished(),(True,True))
+        self.assertFalse(g.run()[0])  # HOLDING is not resumable
+        g.set("STOPPED","verified")
+        self.assertTrue(g.run()[0])
+        self.assertEqual(g.snapshot()["completed"],1)
+        g.stop()
+        self.assertEqual(g.cycle_finished(),(True,False))  # final cycle completes even if Stop pending
+        g.set("COMPLETE","verified")
+        self.assertFalse(g.run()[0])
+
+    def test_native_world_pose_must_match_stationary_odometry(self):
+        check_world_pose((.032,0,.36),(.031,0,.36),(.032,0,.36))
+        with self.assertRaisesRegex(RuntimeError,"disagrees"):
+            check_world_pose((0,0,.36),(.032,0,.36),(.032,0,.36))
+        with self.assertRaisesRegex(RuntimeError,"stationary"):
+            check_world_pose((.032,0,.36),(.032,0,.36),(.06,0,.36))
+
+    def test_native_world_cycle_rejects_walk_in_place(self):
+        self.assertAlmostEqual(world_cycle_advance((0,0,.36),(.032,0,.36)),.032)
+        with self.assertRaises(RuntimeError):
+            world_cycle_advance((0,0,.36),(0,0,.36))
+        with self.assertRaises(RuntimeError):
+            world_cycle_advance((0,0,.36),(.12,0,.36))
 
     def test_bounded_eight_cycles(self):
         g=WalkGate()

@@ -26,10 +26,11 @@ class WalkGate:
 
     def run(self):
         with self.lock:
-            if self.state!="READY":
-                return False,"Run requires a fresh, ready simulation."
+            if self.state not in ("READY","STOPPED") or self.completed>=self.limit:
+                return False,"Run requires a ready or verified stopped simulation with cycles remaining."
+            resuming=self.state=="STOPPED"
             self.state="RUNNING"
-            self.detail="Run accepted"
+            self.detail="Resume accepted" if resuming else "Run accepted"
             return True,self.detail
 
     def stop(self):
@@ -47,7 +48,7 @@ class WalkGate:
             self.completed+=1
             if self.completed>self.limit:
                 raise RuntimeError("Cycle budget exceeded")
-            stop=self.state=="STOP_PENDING"
+            stop=self.state=="STOP_PENDING" and self.completed<self.limit
             done=stop or self.completed==self.limit
             if done:
                 self.state="HOLDING"
@@ -133,3 +134,23 @@ def initial_contact_source(buffer, native_check, after, timeout=12.):
         native_check(LEGS)  # raises unless all four actual contacts are observed
         return "native_gazebo"
     return "ros_stream"
+
+
+def check_world_pose(world_xyz,odom_before,odom_after, tolerance=.010):
+    """Cross-check a native Gazebo model pose at a stationary cycle endpoint."""
+    values=(*world_xyz,*odom_before,*odom_after)
+    if len(values)!=9 or not all(map(math.isfinite,values)):
+        raise RuntimeError("Invalid native/streamed pose comparison")
+    if math.dist(odom_before,odom_after)>tolerance:
+        raise RuntimeError(f"Body did not remain stationary during native pose query: {odom_before}, {odom_after}")
+    if max(math.dist(world_xyz,odom_before),math.dist(world_xyz,odom_after))>tolerance:
+        raise RuntimeError(f"Native Gazebo pose disagrees with odometry: model={world_xyz}; stream={odom_before}, {odom_after}")
+
+
+def world_cycle_advance(previous,current):
+    """Verify world translation independently of planned joint motion and odometry."""
+    advance=current[0]-previous[0]
+    lateral=abs(current[1]-previous[1])
+    if not all(map(math.isfinite,(*previous,*current))) or not .015<=advance<=.065 or lateral>.035:
+        raise RuntimeError(f"Native Gazebo world displacement outside cycle limits: dx={advance:.4f}, dy={lateral:.4f}")
+    return advance

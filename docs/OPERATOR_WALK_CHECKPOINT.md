@@ -35,9 +35,9 @@ also be displayed in RViz with that fixed frame.
 Click **Stop at cycle end** during a walk to finish the current 13-stage
 cycle, return to nominal stance and verify a ten-second hold. Stop is not
 an emergency stop, instant pause, or real-world hardware safety mechanism.
-One run is allowed per fresh simulator; after COMPLETE or STOPPED,
-restart the launch to run again. The full run automatically stops after
-eight cycles. Do not run check_step.py or another simulation concurrently.
+One eight-cycle budget is allowed per fresh simulator. After a verified
+STOPPED state, click Resume to continue the remaining cycles without
+reattachment or reset. After COMPLETE, restart the launch to run again. Do not run check_step.py or another simulation concurrently.
 
 For terminal-only control, start with `panel:=false`, then in a second
 terminal source ROS and the workspace and set
@@ -120,3 +120,33 @@ contact. The new startup sequence:
 No change to planned stride, walking trajectory, or locomotion
 acceptance limits. The precise cause of the original absent streams
 requires the new diagnostic evidence on the owner's machine.
+
+
+## Resume and independent native world displacement
+
+The owner confirmed the contact correction and graphical Stop command.
+The video showed the robot staying near the short reference ruler; the
+camera changed orientation and the test ended early. Visual observation
+alone did not establish the actual world displacement.
+
+- Stop completes the current gait cycle and a 10 simulated-second hold.
+  Resume is enabled only after the verified hold and continues the
+  remaining eight-cycle budget from the measured stopped pose, without
+  reattaching the support, resetting the cycle count or teleporting.
+- At the settled start, every completed cycle, each verified hold and
+  each resume, query the named RadScout model pose directly using
+  `gz model -m radscout --pose`. Compare native world XYZ to the
+  timestamped ROS odometry at rest within 10 mm, require 15–65 mm actual
+  native world forward advance per cycle and 225–320 mm for all eight.
+  An absent or inconsistent native measurement fails the experiment.
+- Display last verified native world travel separately in the panel.
+  The two visual-only upright survey posts indicate X=0 and X=0.25 m;
+  they have no collisions and cannot alter locomotion.
+- Save each hold as a separate checkpoint and retain all native pose
+  checks in the cumulative evidence. CI explicitly exercises Run,
+  Stop, Resume and a second Stop, plus the full eight-cycle experiment.
+
+This is still the bounded quasi-static 25 cm experiment, not a dynamic
+walking controller or a one-metre acceptance trial. The native query
+validates simulator model coordinates; it does not validate GUI renderer
+synchronisation by itself.

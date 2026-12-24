@@ -24,6 +24,7 @@ from std_srvs.srv import Trigger
 from ros_gz_interfaces.msg import Contacts
 import xacro
 
+from build_fixture import parse_model_pose
 from build_standing import WORLD, HEIGHT, RELEASE, POSE_TOPIC, POSE_FRAME
 from check_step import PoseSubscriber, guard, supported_pose, settle, run_stage, observation, ground_contacts
 from check_fixture import FixtureCheck
@@ -31,7 +32,7 @@ from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin
 from walk_cycle import cycle_metrics
 from pose_stream import HoldRecorder
-from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source
+from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance
 
 
 class WalkMonitor(PoseSubscriber):
@@ -40,6 +41,7 @@ class WalkMonitor(PoseSubscriber):
         self.gate=gate
         self.contacts=ContactBuffer()
         self.origin=None
+        self.native_travel=None
         self.points=[]
         self.path=RosPath()
         self.path.header.frame_id=POSE_FRAME
@@ -84,7 +86,7 @@ class WalkMonitor(PoseSubscriber):
 
     def publish_telemetry(self):
         values=self.gate.snapshot()
-        values.update({"target_m":TARGET_M,"forward_m":None,"lateral_m":None,"path":[]})
+        values.update({"target_m":TARGET_M,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel})
         try:
             sample=self.buffer.fresh(timeout=0.,require_clock=True)
             if self.origin is not None:
@@ -119,7 +121,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--auto-run",action="store_true",help="CI mode: request Run automatically")
     p.add_argument("--report-dir",type=Path)
-    p.add_argument("--exit-on-complete",action="store_true",help="Exit after saving evidence (headless regression)")
+    p.add_argument("--exit-on-complete",action="store_true",help="Exit after all eight cycles and final stable hold (headless regression)")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the dedicated standing simulation environment.")
@@ -150,6 +152,8 @@ def main():
     cycles=[]
     body_samples=[]
     hold_samples=[]
+    world_checks=[]
+    holds=[]
     stopped=False
     contact_source=None
     startup={}
@@ -160,6 +164,31 @@ def main():
             monitor.contacts.wait(legs,time.monotonic())
         else:
             raise RuntimeError("Contact verification source not established")
+
+    def query_world_pose(label):
+        # gz model reads the native Gazebo model state, not the ROS odometry
+        # stream or the motion plan. Query only with joints at rest.
+        before=guard(stream,radius=RADIUS_M)
+        raw=""
+        for attempt in range(2):
+            try:
+                raw=subprocess.run(["gz","model","-m","radscout","--pose"],check=True,
+                    capture_output=True,text=True,timeout=10).stdout
+            except subprocess.TimeoutExpired:
+                raw=""
+            if raw.strip():
+                break
+            print(f"WARNING: native pose query empty or timed out ({label}, attempt {attempt+1}/2).",flush=True)
+        if not raw.strip():
+            raise RuntimeError(f"No native Gazebo model pose for {label}")
+        xyz,rpy=parse_model_pose(raw,WORLD)
+        after=guard(stream,radius=RADIUS_M)
+        row={"label":label,"world_xyz":xyz,"world_rpy":rpy,"odom_before":before.xyz,
+             "odom_after":after.xyz,"odom_before_ns":before.stamp_ns,"odom_after_ns":after.stamp_ns}
+        world_checks.append(row)
+        check_world_pose(xyz,before.xyz,after.xyz)
+        print(f"PASS: native Gazebo model pose ({label}): xyz={xyz}; streamed={after.xyz}.",flush=True)
+        return xyz
 
     def release_support():
         info=subprocess.run(["gz","topic","--info","--topic",RELEASE],check=True,capture_output=True,text=True,timeout=5).stdout
@@ -215,6 +244,9 @@ def main():
         print(f"PASS: all four start contacts verified via {contact_source}.",flush=True)
         monitor.origin=start_xyz
         cycle_xyz,cycle_feet=start_xyz,start_feet
+        world_origin=query_world_pose("start")
+        previous_world=world_origin
+        monitor.native_travel=0.
         for cycle in range(1,CYCLES+1):
             print(f"Cycle {cycle}/{CYCLES}: walking",flush=True)
             lifts=placements=0
@@ -246,45 +278,89 @@ def main():
             metrics=cycle_metrics(cycle_xyz,cycle_feet,final_xyz,final_rpy,final_feet,final_joints,nominal)
             if lifts!=4 or placements!=4:
                 raise RuntimeError("Incomplete cycle")
-            cycles.append({"cycle":cycle,**metrics,"lifts":lifts,"placements":placements})
+            world_xyz=query_world_pose(f"cycle {cycle}")
+            world_advance=world_cycle_advance(previous_world,world_xyz)
+            monitor.native_travel=world_xyz[0]-world_origin[0]
+            world_lateral=abs(world_xyz[1]-world_origin[1])
+            if world_lateral>.035:
+                raise RuntimeError(f"Native Gazebo lateral drift exceeds limit: {world_lateral:.4f}")
+            print(f"PASS: native world cycle {cycle}: advance={world_advance*1000:.1f} mm; cumulative={monitor.native_travel*1000:.1f} mm.",flush=True)
+            previous_world=world_xyz
+            cycles.append({"cycle":cycle,**metrics,"lifts":lifts,"placements":placements,
+                           "native_world_xyz":world_xyz,"native_world_advance_m":world_advance,
+                           "native_world_cumulative_m":monitor.native_travel})
             print(f"PASS: cycle {cycle}/{CYCLES}: advance={metrics['body_advance_m']*1000:.1f} mm; "
                   f"cumulative={(final_xyz[0]-start_xyz[0])*1000:.1f} mm.",flush=True)
             cycle_xyz,cycle_feet=final_xyz,final_feet
             done,stopped=gate.cycle_finished()
-            if done:
+            if not done:
+                continue
+            advance=final_xyz[0]-start_xyz[0]
+            lateral=abs(final_xyz[1]-start_xyz[1])
+            if lateral>.035 or (not stopped and (not .225<=advance<=.32 or not .225<=monitor.native_travel<=.32)):
+                raise RuntimeError(f"Cumulative displacement outside bounds: odometry={advance}, native={monitor.native_travel}, lateral={lateral}")
+            _,joint_stamp=node.fresh_state()
+            hold=HoldRecorder(guard(stream,radius=RADIUS_M),joint_stamp,final_xyz)
+            hold_samples=hold.samples
+            deadline=time.monotonic()+90
+            elapsed=0.
+            while elapsed<10.:
+                if time.monotonic()>deadline:
+                    raise RuntimeError("Hold timed out")
+                q,stamp=node.fresh_state(hold.last_joint)
+                sample=guard(stream,hold.last,radius=RADIUS_M)
+                elapsed=hold.record(sample,stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
+                time.sleep(.05)
+            hold_summary=hold.summary()
+            verify_contacts(LEGS)
+            held_world=query_world_pose(f"hold after cycle {cycle}")
+            if math.dist(held_world,world_xyz)>.015:
+                raise RuntimeError("Native Gazebo pose drift during hold exceeds limit")
+            monitor.native_travel=held_world[0]-world_origin[0]
+            if not stopped and not .225<=monitor.native_travel<=.32:
+                raise RuntimeError("Final native world travel outside target range")
+            state="STOPPED" if stopped else "COMPLETE"
+            holds.append({"after_cycle":cycle,"state":state,"summary":hold_summary,
+                          "native_world_xyz":held_world,"samples":hold_samples})
+            summary={"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
+                     "lateral_drift_m":lateral,"cycles":cycles,"stages":records,"hold":hold_summary,
+                     "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.message_counts(),
+                     "contact_source":contact_source,"startup":startup,
+                     "body_pose_samples":body_samples,"hold_samples":hold_samples,"holds":holds,
+                     "native_world_start_xyz":world_origin,"native_world_end_xyz":held_world,
+                     "native_world_advance_m":monitor.native_travel,"world_pose_checks":world_checks}
+            payload=json.dumps(summary,indent=2)+"\n"
+            (out/f"checkpoint-{cycle:02d}.json").write_text(payload)
+            tmp_summary=out/"summary.tmp"
+            tmp_summary.write_text(payload)
+            tmp_summary.replace(out/"summary.json")
+            gate.set(state,"Stable standing verified; click Run to resume" if stopped else "Stable standing verified")
+            print(f"METRICS: body advance={advance*1000:.1f} mm; native Gazebo={monitor.native_travel*1000:.1f} mm; lateral={lateral*1000:.1f} mm; "
+                  f"hold={hold_summary['duration_s']:.2f}s; observations={hold_summary['observations']}; "
+                  f"max pose gap={hold_summary['max_pose_gap_s']:.3f}s.",flush=True)
+            print("PASS: RadScout operator stop and stable hold." if stopped else "PASS: RadScout bounded 25 cm forward walk.",flush=True)
+            if not stopped:
                 break
-        advance=final_xyz[0]-start_xyz[0]
-        lateral=abs(final_xyz[1]-start_xyz[1])
-        if lateral>.035 or (not stopped and not .225<=advance<=.32):
-            raise RuntimeError(f"Cumulative displacement outside bounds: {advance}, {lateral}")
-        _,joint_stamp=node.fresh_state()
-        hold=HoldRecorder(guard(stream,radius=RADIUS_M),joint_stamp,final_xyz)
-        hold_samples=hold.samples
-        deadline=time.monotonic()+90
-        elapsed=0.
-        while elapsed<10.:
-            if time.monotonic()>deadline:
-                raise RuntimeError("Hold timed out")
-            q,stamp=node.fresh_state(hold.last_joint)
-            sample=guard(stream,hold.last,radius=RADIUS_M)
-            elapsed=hold.record(sample,stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
-            time.sleep(.05)
-        hold_summary=hold.summary()
-        verify_contacts(LEGS)
-        state="STOPPED" if stopped else "COMPLETE"
-        summary={"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
-                 "lateral_drift_m":lateral,"cycles":cycles,"stages":records,"hold":hold_summary,
-                 "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.message_counts(),
-                 "contact_source":contact_source,"startup":startup,
-                 "body_pose_samples":body_samples,"hold_samples":hold_samples}
-        (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-        gate.set(state,"Stable standing verified")
-        print(f"METRICS: body advance={advance*1000:.1f} mm; lateral={lateral*1000:.1f} mm; "
-              f"hold={hold_summary['duration_s']:.2f}s; observations={hold_summary['observations']}; "
-              f"max pose gap={hold_summary['max_pose_gap_s']:.3f}s.",flush=True)
-        print("PASS: RadScout operator stop and stable hold." if stopped else "PASS: RadScout bounded 25 cm forward walk.",flush=True)
+            # Stay at the verified stop pose. No support reattach, no reset, no
+            # additional motion until the Run service explicitly accepts resume.
+            while rclpy.ok() and gate.snapshot()["state"]=="STOPPED":
+                current=guard(stream,radius=RADIUS_M)
+                if math.dist(current.xyz,final_xyz)>.015:
+                    raise RuntimeError("Body drifted from verified stopped position")
+                time.sleep(.2)
+            if not rclpy.ok():
+                return 130
+            verify_contacts(LEGS)
+            cycle_xyz,cycle_rpy,cycle_feet,_,cycle_joints=observation(node,stream,g,m,radius=RADIUS_M)
+            if math.dist(cycle_xyz,final_xyz)>.015 or max(abs(cycle_joints[n]-nominal[n]) for n in JOINTS)>.08:
+                raise RuntimeError("Resume precondition failed: robot moved away from verified nominal stop")
+            resumed_world=query_world_pose(f"resume after cycle {cycle}")
+            if math.dist(resumed_world,held_world)>.015:
+                raise RuntimeError("Native world position changed while stopped")
+            # Keep previous_world at the preceding cycle endpoint so any drift
+            # while stopped cannot be counted separately as commanded progress.
+            print(f"PASS: resuming at cycle {cycle+1}; support remains released.",flush=True)
         if not args.auto_run and not args.exit_on_complete:
-            # Keep the panel and path available after the experiment; no new motion.
             while rclpy.ok():
                 time.sleep(.2)
         return 0
@@ -293,7 +369,7 @@ def main():
         (out/"failure.json").write_text(json.dumps({"reason":str(exc),"cycles":cycles,"stages":records,
             "body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream":stream.diagnostics(),
             "contact_messages":monitor.contacts.message_counts(),"contact_source":contact_source,
-            "startup":startup},indent=2)+"\n")
+            "startup":startup,"holds":holds,"world_pose_checks":world_checks},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
         if released:
             try:

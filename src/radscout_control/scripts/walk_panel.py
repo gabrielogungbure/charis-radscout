@@ -61,6 +61,8 @@ def main():
         box.pack(side="left",fill="x",expand=True)
         ttk.Label(box,text=title).pack(anchor="w")
         ttk.Label(box,textvariable=value,style="Value.TLabel").pack(anchor="w")
+    native=tk.StringVar(value="Gazebo world travel: — (verified at cycle boundaries)")
+    ttk.Label(outer,textvariable=native).pack(anchor="w",pady=(8,0))
     plot=tk.Canvas(outer,bg="#1c2933",highlightthickness=1,highlightbackground="#43545e",height=255)
     plot.pack(fill="both",expand=True,pady=14)
     controls=ttk.Frame(outer)
@@ -116,7 +118,11 @@ def main():
             distance.set(f"{x*100:.1f} cm" if x is not None else "—")
             drift.set(f"{y*1000:+.1f} mm" if y is not None else "—")
             cycles.set(f"{d.get('completed',0)} / {d.get('limit',8)}")
-            run.configure(state="normal" if state=="READY" and node.run.service_is_ready() else "disabled")
+            measured=d.get("native_travel_m")
+            native.set(f"Gazebo world travel: {measured*100:.1f} cm (last verified)" if measured is not None
+                       else "Gazebo world travel: — (verified at cycle boundaries)")
+            run.configure(text="▶  Resume" if state=="STOPPED" else "▶  Run",
+                          state="normal" if state in ("READY","STOPPED") and node.run.service_is_ready() else "disabled")
             stop.configure(state="normal" if state=="RUNNING" and node.stop.service_is_ready() else "disabled")
             draw(d)
         if pending[0] is not None and pending[0].done():

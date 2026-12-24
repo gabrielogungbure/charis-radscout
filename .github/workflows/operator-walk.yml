@@ -62,7 +62,7 @@ jobs:
           colcon build --symlink-install
       - name: Verify live fixed-base motion and feedback
         run: bash scripts/check_control_fixture.sh
-      - name: Verify operator Run and Stop with stable hold
+      - name: Verify operator Run, Stop, Resume and second Stop with native world pose
         run: bash scripts/check_operator_walk.sh stop
       - name: Verify full eight-cycle walk
         run: bash scripts/check_operator_walk.sh full
