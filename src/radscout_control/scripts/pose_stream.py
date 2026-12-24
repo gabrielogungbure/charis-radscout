@@ -141,11 +141,13 @@ class PoseBuffer:
 
 class HoldRecorder:
     """Check independently timestamped pose and joint samples; no CLI polling."""
-    def __init__(self, start, joint_start_ns, initial_xyz):
+    def __init__(self, start, joint_start_ns, initial_xyz, heading_ref=0., yaw_tolerance=.12):
         self.start=start.stamp_ns
         self.last=self.start
         self.last_joint=joint_start_ns
         self.initial_xyz=initial_xyz
+        self.heading_ref=heading_ref
+        self.yaw_tolerance=yaw_tolerance
         self.samples=[]
 
     def record(self,sample,joint_stamp,error):
@@ -157,7 +159,8 @@ class HoldRecorder:
              "joint_gap_s":jgap,"pose_joint_skew_s":skew,"joint_error_rad":error}
         self.samples.append(row)
         if not (0<gap<=3 and 0<jgap<=3 and skew<=.25 and .30<=sample.xyz[2]<=.40
-                and math.dist(sample.xyz,self.initial_xyz)<=.015 and max(map(abs,sample.rpy))<=.12
+                and math.dist(sample.xyz,self.initial_xyz)<=.015 and max(map(abs,sample.rpy[:2]))<=.12
+                and abs(math.atan2(math.sin(sample.rpy[2]-self.heading_ref),math.cos(sample.rpy[2]-self.heading_ref)))<=self.yaw_tolerance
                 and math.isfinite(error) and error<=.12):
             raise RuntimeError(f"Post-step stationary hold failed: {row}")
         self.last=sample.stamp_ns

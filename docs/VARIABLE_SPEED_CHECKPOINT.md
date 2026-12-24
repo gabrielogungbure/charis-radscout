@@ -68,6 +68,16 @@ COMPLETE/stable standing, Scene: match, average 0.0047 m/s, 218.2 s active
 simulation time and 239.5 s active wall time (panel display precision).
 The slider-only patch does not change the accepted gait plans.
 
+## Automated comparison and slider acceptance
+
+[CI run 51616131814](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51616131814)
+passed all live verification steps. The normal one-metre walk achieved
+0.00390 m/s over 263.76 active simulated seconds; Fast achieved 0.00489 m/s
+over 210.62 simulated seconds, a 1.25x measured speed improvement. Fast
+native world travel was 1029.9 mm, lateral drift 10.1 mm, and stable hold
+10.02 simulated seconds. The owner subsequently confirmed the v0.4.7.1
+slider worked locally. No new raw slider-specific local log was supplied.
+
 ## Verification
 
 - All 87 offline tests pass: bounded retiming for all three stride profiles,
@@ -80,7 +90,7 @@ The slider-only patch does not change the accepted gait plans.
 - Full normal and fast one-metre tests independently require at least
   1 m measured travel and compare measured average forward speed and
   simulated active time. Run previous short and wide profiles at Normal
-  for regression. Live tests pending.
+  for regression. The original v0.4.7 live CI and owner Fast trial passed; the slider-patch workflow was in progress when the v0.4.8 branch was prepared.
 
 Useful headless commands:
 

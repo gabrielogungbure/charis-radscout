@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small companion operator panel for Gazebo, driven by ROS 2 telemetry."""
 import json
+import math
 import sys
 import tkinter as tk
 from tkinter import ttk
@@ -58,10 +59,11 @@ def main():
     distance=tk.StringVar(value="—")
     drift=tk.StringVar(value="—")
     cycles=tk.StringVar(value="—")
-    for title,value in (("Forward travel",distance),("Lateral drift",drift),("Cycles completed",cycles)):
+    metric_titles=[tk.StringVar(value=x) for x in ("Forward travel","Lateral drift","Cycles completed")]
+    for title,value in zip(metric_titles,(distance,drift,cycles)):
         box=ttk.Frame(stats)
         box.pack(side="left",fill="x",expand=True)
-        ttk.Label(box,text=title).pack(anchor="w")
+        ttk.Label(box,textvariable=title).pack(anchor="w")
         ttk.Label(box,textvariable=value,style="Value.TLabel").pack(anchor="w")
     profile_text=tk.StringVar(value="Stride and target: waiting for simulator")
     ttk.Label(outer,textvariable=profile_text).pack(anchor="w",pady=(6,0))
@@ -129,6 +131,30 @@ def main():
         plot.delete("all")
         w,h=max(plot.winfo_width(),1),max(plot.winfo_height(),1)
         left,right,top,bottom=42,w-20,20,h-38
+        motion=data.get("motion","forward")
+        if motion in ("left","right"):
+            span=.20
+            scale=min(right-left,bottom-top)/(2*span)
+            cx,cy=(left+right)/2,(top+bottom)/2
+            def pt(x,y):
+                return cx+x*scale,cy-y*scale
+            for tick in (-.15,-.10,-.05,0,.05,.10,.15):
+                plot.create_line(*pt(tick,-span),*pt(tick,span),fill="#344550")
+                plot.create_line(*pt(-span,tick),*pt(span,tick),fill="#344550")
+            def ray(origin,angle,color,label):
+                r=math.radians(angle)
+                end=(origin[0]+.14*math.cos(r),origin[1]+.14*math.sin(r))
+                plot.create_line(*pt(*origin),*pt(*end),fill=color,width=2,arrow="last")
+                plot.create_text(*pt(*end),text=label,anchor="s",fill=color,font=("DejaVu Sans",9,"bold"))
+            ray((0.,0.),0.,"#f5aa48","START")
+            ray((0.,0.),data.get("heading_target_deg",0.),"#66ddcb","GOAL")
+            path=data.get("path",[])
+            if len(path)>1:
+                plot.create_line(*[c for p in path for c in pt(*p)],fill="#8cabc0",width=2)
+            if path and data.get("heading_deg") is not None:
+                ray(path[-1],data["heading_deg"],"#f3f7f8","BODY")
+            plot.create_text((left+right)/2,h-9,text="Top-down heading and body-centre path • world +X to right",fill="#b8cad4",font=("DejaVu Sans",9))
+            return
         target=data.get("target_m",.25)
         xlo,xhi=-.10,target+(.24 if target>=1. else .12)
         ylo,yhi=-.13,.13
@@ -149,13 +175,15 @@ def main():
             plot.create_line(*a,*b,fill=color,dash=(4,4),width=2)
             plot.create_text(a[0],top+9,text=label,fill=color,font=("DejaVu Sans",9,"bold"))
         path=data.get("path",[])
+        if motion=="reverse":
+            path=[(-x,y) for x,y in path]
         if len(path)>1:
             coords=[z for p in path for z in point(*p)]
             plot.create_line(*coords,fill="#66ddcb",width=2)
         if path:
             x,y=point(*path[-1])
             plot.create_oval(x-4,y-4,x+4,y+4,fill="#f3f7f8",outline="")
-        plot.create_text((left+right)/2,h-9,text="Forward displacement (cm) • top-down measured path",fill="#b8cad4",font=("DejaVu Sans",9))
+        plot.create_text((left+right)/2,h-9,text=f"{'Reverse' if motion=='reverse' else 'Forward'} displacement (cm) • top-down measured path",fill="#b8cad4",font=("DejaVu Sans",9))
     def update():
         rclpy.spin_once(node,timeout_sec=0.)
         d=node.data
@@ -172,17 +200,34 @@ def main():
             info=d.get("speed_plan",{})
             if "planned_cycle_s" in info:
                 speed_detail.set(f"{selected.capitalize()} · {info['planned_cycle_s']:.1f} s planned per cycle (adjust while ready or stopped)")
-            avg=d.get("verified_avg_mps")
+            motion=d.get("motion","forward")
+            turning=motion in ("left","right")
+            avg=d.get("verified_avg_degps" if turning else "verified_avg_mps")
             if avg is not None:
-                timing_text.set(f"Verified avg: {avg:.4f} m/s  |  Active: {d['active_sim_s']:.1f} s sim / {d['active_wall_s']:.1f} s wall")
-            profile_text.set(f"{d.get('profile','short').capitalize()} stride: {d.get('stride_m',.03)*100:.0f} cm | Course: {d.get('target_m',.25)*100:.0f} cm")
+                units="deg/s" if turning else "m/s"
+                timing_text.set(f"Verified avg: {avg:.4f} {units}  |  Active: {d['active_sim_s']:.1f} s sim / {d['active_wall_s']:.1f} s wall")
+            if turning:
+                metric_titles[0].set("Heading change")
+                metric_titles[1].set("Centre offset")
+                profile_text.set(f"{motion.capitalize()} turn | Target: {d.get('heading_target_deg',0.):+.0f}°")
+                angle=d.get("heading_deg")
+                distance.set(f"{angle:+.1f}°" if angle is not None else "—")
+                x,y=d.get("forward_m"),d.get("lateral_m")
+                drift.set(f"{math.hypot(x,y)*1000:.1f} mm" if x is not None and y is not None else "—")
+            else:
+                metric_titles[0].set("Reverse travel" if motion=="reverse" else "Forward travel")
+                metric_titles[1].set("Lateral drift")
+                profile_text.set(f"{d.get('profile','short').capitalize()} stride: {d.get('stride_m',.03)*100:.0f} cm | Course: {d.get('target_m',.25)*100:.0f} cm")
+                x,y=d.get("forward_m"),d.get("lateral_m")
+                distance.set(f"{x*100:.1f} cm" if x is not None else "—")
+                drift.set(f"{y*1000:+.1f} mm" if y is not None else "—")
             status.set(f"{state} — {d.get('detail','')}")
-            x,y=d.get("forward_m"),d.get("lateral_m")
-            distance.set(f"{x*100:.1f} cm" if x is not None else "—")
-            drift.set(f"{y*1000:+.1f} mm" if y is not None else "—")
             cycles.set(f"{d.get('completed',0)} / {d.get('limit',8)}")
             measured=d.get("native_travel_m")
             world_text=f"Gazebo world travel: {measured*100:.1f} cm (last verified)" if measured is not None else "Gazebo world travel: —"
+            if turning:
+                yaw=d.get("native_heading_deg")
+                world_text=f"Gazebo world heading change: {yaw:+.1f}° (last verified)" if yaw is not None else "Gazebo world heading change: —"
             native.set(f"{world_text} | Scene: {d.get('scene_status','not checked')}")
             if d.get("pose_stale"):
                 status.set(status.get()+" — last measurements retained")

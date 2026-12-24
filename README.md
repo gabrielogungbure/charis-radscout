@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.7.1 development — speed slider.** The [one-metre checkpoint](docs/ONE_METRE_CHECKPOINT.md) passed CI (1.0284 m native world travel) and owner-local testing (1.028 m displayed, 11.9 mm lateral drift, stable standing). The new [variable-speed checkpoint](docs/VARIABLE_SPEED_CHECKPOINT.md) adds a three-position Slow/Normal/Fast slider, interlocked selection while READY or STOPPED, bounded stage retiming and measured average velocity and active travel time. The normal gait and all stride profiles are retained. All 87 offline tests pass. The owner-local v0.4.7 Fast trial passed with 1.029 m travel and stable standing; slider GUI validation is pending.
+**v0.4.8 development — bounded directional control.** The [variable-speed checkpoint](docs/VARIABLE_SPEED_CHECKPOINT.md) passed full CI and owner-local Fast testing; the owner also confirmed the v0.4.7.1 speed slider. The [directional checkpoint](docs/DIRECTIONAL_CONTROL_CHECKPOINT.md) adds a 25 cm reverse course and a signed 30 degree heading target in each direction, with native Gazebo position/heading verification, stationary turn holds, and distinct operator displays. Forward strides and speed presets remain available. Offline regression passes; new directional live acceptance is pending.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

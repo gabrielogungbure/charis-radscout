@@ -1,7 +1,7 @@
-name: RadScout variable speed locomotion
+name: RadScout directional locomotion
 on:
   push:
-    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed']
+    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed', 'feat/v0.4.8-directional-control']
     paths:
       - 'src/**'
       - 'scripts/check_control_fixture.sh'
@@ -22,7 +22,7 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     container:
       image: ros:jazzy-ros-base-noble
     defaults:
@@ -64,6 +64,12 @@ jobs:
         run: bash scripts/check_control_fixture.sh
       - name: Verify slow-to-fast selection, reject running changes, Stop/Resume/Stop
         run: bash scripts/check_operator_walk.sh stop long normal
+      - name: Verify bounded reverse walk
+        run: bash scripts/check_operator_walk.sh full reverse normal
+      - name: Verify 30 degree left turn
+        run: bash scripts/check_operator_walk.sh full left normal
+      - name: Verify 30 degree right turn
+        run: bash scripts/check_operator_walk.sh full right normal
       - name: Verify one-metre normal-speed baseline
         run: bash scripts/check_operator_walk.sh full long normal
       - name: Verify one-metre fast walk

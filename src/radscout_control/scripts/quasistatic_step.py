@@ -99,18 +99,24 @@ class Stage:
     feet: dict
     points: tuple
     min_support_margin: float | None
+    yaw_rad: float = 0.
 
 
-def plan_step(geometries,masses,nominal,step_m=STEP_M):
+def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.):
     """World coordinates relative to the nominal standing start, no external support."""
-    if not math.isfinite(step_m) or not .030<=step_m<=.080:
-        raise ValueError("Stride must be within the bounded planning envelope of 30–80 mm")
+    if not all(map(math.isfinite,(step_m,turn_rad))) or not (
+            (turn_rad==0. and .030<=abs(step_m)<=.080)
+            or (step_m==0. and math.radians(5)<=abs(turn_rad)<=math.radians(10))):
+        raise ValueError("Bounded gait requires 30–80 mm signed translation or 5–10 degree in-place rotation")
+    yaw=0.
     body=(0.,0.,BODY_HEIGHT_M)
     feet={l:add(body,g.forward([nominal[n] for n in g.names])) for l,g in geometries.items()}
+    final_feet={l:(world_point(p,(0.,0.,0.),(0.,0.,turn_rad)) if turn_rad
+                  else add(p,(step_m,0.,0.))) for l,p in feet.items()}
     q0=tuple(nominal[n] for n in JOINTS)
     stages=[]
-    def stage(label,swing,kind,body_next,feet_next,duration):
-        nonlocal body,feet,q0
+    def stage(label,swing,kind,body_next,feet_next,duration,yaw_next=0.):
+        nonlocal body,feet,q0,yaw
         points=[]
         margins=[]
         old=q0
@@ -119,30 +125,36 @@ def plan_step(geometries,masses,nominal,step_m=STEP_M):
             u=smoothstep(i/n)
             b=add(body,tuple(u*x for x in sub(body_next,body)))
             f={l:add(feet[l],tuple(u*x for x in sub(feet_next[l],feet[l]))) for l in LEGS}
-            q=tuple(a for l in LEGS for a in geometries[l].inverse(sub(f[l],b)))
+            angle=yaw+u*(yaw_next-yaw)
+            if turn_rad:
+                q=tuple(a for l in LEGS for a in geometries[l].inverse(world_point(sub(f[l],b),(0.,0.,0.),(0.,0.,-angle))))
+            else:
+                q=tuple(a for l in LEGS for a in geometries[l].inverse(sub(f[l],b)))
             if max(abs(x-y)/.05 for x,y in zip(q,old))>1.2:
                 raise ValueError("Quasi-static joint velocity limit exceeded")
             old=q
             if kind in ("lift","place"):
-                com=add(b,com_body(geometries,masses,dict(zip(JOINTS,q))))
+                com_local=com_body(geometries,masses,dict(zip(JOINTS,q)))
+                com=world_point(com_local,b,(0.,0.,angle)) if turn_rad else add(b,com_local)
                 margins.append(margin(com,[f[l] for l in LEGS if l!=swing]))
                 if margins[-1]<MIN_MARGIN_M:
                     raise ValueError(f"{label}: inadequate planned COM margin {margins[-1]:.4f}")
             points.append((round(i*.05,6),q))
-        stages.append(Stage(label,swing,kind,body_next,dict(feet_next),tuple(points),min(margins) if margins else None))
-        body,feet,q0=body_next,dict(feet_next),tuple(points[-1][1])
+        stages.append(Stage(label,swing,kind,body_next,dict(feet_next),tuple(points),min(margins) if margins else None,yaw_next))
+        body,feet,q0,yaw=body_next,dict(feet_next),tuple(points[-1][1]),yaw_next
     for l in ORDER:
         supporters=[feet[k] for k in LEGS if k!=l]
         centre=(sum(p[0] for p in supporters)/3,sum(p[1] for p in supporters)/3,BODY_HEIGHT_M)
         stage(f"{l}: transfer weight",l,"shift",centre,feet,3.0)
         target=dict(feet)
         x,y,z=target[l]
-        target[l]=(x+step_m/2,y,z+LIFT_M)
+        fx,fy,fz=final_feet[l]
+        target[l]=((x+fx)/2,(y+fy)/2,z+LIFT_M) if turn_rad else (x+step_m/2,y,z+LIFT_M)
         stage(f"{l}: lift",l,"lift",centre,target,1.5)
         target=dict(feet)
-        target[l]=(x+step_m,y,z)
+        target[l]=(fx,fy,fz) if turn_rad else (x+step_m,y,z)
         stage(f"{l}: place",l,"place",centre,target,1.5)
-    stage("advance body to centre","", "finish",(step_m,0.,BODY_HEIGHT_M),feet,3.)
+    stage("advance body to centre" if not turn_rad else "rotate body to new heading","", "finish",(step_m,0.,BODY_HEIGHT_M),feet,3.,yaw_next=turn_rad)
     return stages
 
 def read_pose_retry(query, parse):

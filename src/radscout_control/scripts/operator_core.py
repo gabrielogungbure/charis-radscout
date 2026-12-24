@@ -144,18 +144,23 @@ def plan_for_speed(stages,nominal,speed):
                    "stage_tempos":tempos}
 
 
-def cycle_timing(sim_start_ns,sim_end_ns,wall_start,wall_end,advance_m):
+def cycle_timing(sim_start_ns,sim_end_ns,wall_start,wall_end,advance_m,turning=False):
     """Measured verified active cycle interval, excluding inter-cycle holds."""
     sim_s=(sim_end_ns-sim_start_ns)/1e9
     wall_s=wall_end-wall_start
     if not all(map(math.isfinite,(sim_s,wall_s,advance_m))) or min(sim_s,wall_s,advance_m)<=0:
         raise RuntimeError("Invalid measured cycle timing or displacement")
-    return {"active_sim_s":sim_s,"active_wall_s":wall_s,"verified_forward_mps":advance_m/sim_s}
+    return {"active_sim_s":sim_s,"active_wall_s":wall_s,("verified_turn_radps" if turning else "verified_forward_mps"):advance_m/sim_s}
 
 
-def summarize_timing(cycles):
+def summarize_timing(cycles,turning=False):
     sim=sum(c["active_sim_s"] for c in cycles)
     wall=sum(c["active_wall_s"] for c in cycles)
+    if turning:
+        angle=sum(c["native_world_turn_rad"] for c in cycles)
+        return {"active_sim_s":sim,"active_wall_s":wall,
+                "verified_avg_degps":math.degrees(angle/sim) if sim>0 else None,
+                "last_cycle_degps":math.degrees(cycles[-1]["verified_turn_radps"]) if cycles else None}
     travel=sum(c["native_world_advance_m"] for c in cycles)
     return {"active_sim_s":sim,"active_wall_s":wall,
             "verified_avg_mps":travel/sim if sim>0 else None,
@@ -231,9 +236,9 @@ def check_world_pose(world_xyz,odom_before,odom_after, tolerance=.010):
         raise RuntimeError(f"Native Gazebo pose disagrees with odometry: model={world_xyz}; stream={odom_before}, {odom_after}")
 
 
-def world_cycle_advance(previous,current,min_advance=.015,max_advance=.065):
+def world_cycle_advance(previous,current,min_advance=.015,max_advance=.065,direction=1):
     """Verify world translation independently of planned joint motion and odometry."""
-    advance=current[0]-previous[0]
+    advance=direction*(current[0]-previous[0])
     lateral=abs(current[1]-previous[1])
     if not all(map(math.isfinite,(*previous,*current))) or not min_advance<=advance<=max_advance or lateral>.035:
         raise RuntimeError(f"Native Gazebo world displacement outside cycle limits: dx={advance:.4f}, dy={lateral:.4f}")

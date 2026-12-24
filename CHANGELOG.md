@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — v0.4.8 directional locomotion
+
+- Record v0.4.7 successful Normal/Fast live comparison and owner-local slider acceptance.
+- Add bounded reverse profile (60 mm stride, four cycles) and left/right turn profiles (signed 10 degree cycles, three cycles).
+- Plan rotated foot targets and body yaw using analytic IK, COM support margins and existing joint-speed limits.
+- Verify world-frame reverse translation and signed native Gazebo heading against streamed pose, along with foot placement, centre offset and a stable heading hold.
+- Adapt course markings and operator telemetry to reverse travel or heading displays. Retain the speed slider.
+- 93 offline tests pass; all new live directional trials pending.
+
 ## Unreleased — v0.4.7.1 speed slider
 
 - Replace three speed radio buttons with a three-position slider snapping to Slow, Normal and Fast.

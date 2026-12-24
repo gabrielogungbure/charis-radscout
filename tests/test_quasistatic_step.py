@@ -110,3 +110,19 @@ class StepTests(unittest.TestCase):
             for t,q in stage.points:
                 self.assertLessEqual(max(abs(a-b)/(t-tprev) for a,b in zip(q,qprev)),1.2)
                 tprev,qprev=t,q
+
+    def test_reverse_and_both_turn_plans(self):
+        for dx,yaw in ((-.06,0.),(0.,math.radians(10)),(0.,-math.radians(10))):
+            stages=plan_step(self.g,self.m,self.nominal,step_m=dx,turn_rad=yaw)
+            self.assertEqual(len(stages),13)
+            self.assertAlmostEqual(stages[-1].yaw_rad,yaw)
+            self.assertAlmostEqual(stages[-1].body[0],dx)
+            self.assertGreater(min(s.min_support_margin for s in stages if s.min_support_margin is not None),.025)
+            self.assertLess(math.dist(stages[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
+            for l,g in self.g.items():
+                x,y,z=g.forward([self.nominal[n] for n in g.names])
+                expected=(dx+x*math.cos(yaw)-y*math.sin(yaw),x*math.sin(yaw)+y*math.cos(yaw))
+                self.assertLess(math.dist(stages[-1].feet[l][:2],expected),1e-8)
+        for dx,yaw in ((.06,.1),(0.,.01),(0.,.25)):
+            with self.assertRaises(ValueError):
+                plan_step(self.g,self.m,self.nominal,step_m=dx,turn_rad=yaw)

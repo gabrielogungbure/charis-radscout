@@ -238,7 +238,7 @@ class OperatorTests(unittest.TestCase):
         fixture=StepTests()
         fixture.setUp()
         for profile in PROFILES.values():
-            original=plan_step(fixture.g,fixture.m,fixture.nominal,step_m=profile.stride_m)
+            original=plan_step(fixture.g,fixture.m,fixture.nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad)
             duration={}
             for speed in SPEEDS:
                 stages,info=plan_for_speed(original,fixture.nominal,speed)
@@ -293,3 +293,30 @@ class OperatorTests(unittest.TestCase):
             self.assertIsNone(speed_slider_target(2,state,"normal"))
         for position in (-1,3,.5,True,"fast"):
             self.assertIsNone(speed_slider_target(position,"READY","normal"))
+
+    def test_directional_world_course_references(self):
+        import math
+        from walk_profile import get_profile
+        helper=test_standing_source.StandingSourceTests()
+        for profile in ("reverse","left","right"):
+            p=get_profile(profile)
+            root=build_standing_world(helper.world(),helper.model(),pose_stream=True,walk_course=True,walk_profile=profile)
+            scale=root.find("world/model[@name='walking_distance_scale']")
+            self.assertFalse(scale.findall(".//collision"))
+            if p.turning:
+                yaw=float(scale.findtext(".//visual[@name='goal_heading']/pose").split()[-1])
+                self.assertAlmostEqual(yaw,math.radians(p.heading_target_deg))
+            else:
+                self.assertEqual(float(scale.findtext(".//visual[@name='goal_line']/pose").split()[0]),-.25)
+                self.assertAlmostEqual(world_cycle_advance((0.,0.,.359),(-.06,0.,.359),.04,.085,-1),.06)
+                with self.assertRaises(RuntimeError):
+                    world_cycle_advance((0.,0.,.359),(.06,0.,.359),.04,.085,-1)
+
+    def test_angular_speed_units(self):
+        import math
+        from operator_core import cycle_timing,summarize_timing
+        angle=math.radians(10)
+        timing=cycle_timing(0,20000000000,1.,21.,angle,turning=True)
+        self.assertNotIn("verified_forward_mps",timing)
+        o=summarize_timing([dict(timing,native_world_turn_rad=angle)],turning=True)
+        self.assertAlmostEqual(o["verified_avg_degps"],.5)

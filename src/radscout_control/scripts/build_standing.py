@@ -2,6 +2,7 @@
 """Generate an isolated standing world with releasable support and foot contacts."""
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 import subprocess
@@ -74,8 +75,9 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
                            ("odom_publish_frequency", "50"), ("gaussian_noise", "0")):
             ET.SubElement(odom, key).text = value
     if walk_course:
-        target=get_profile(walk_profile).target_m
-        n_ticks=round(target/.05)
+        profile=get_profile(walk_profile)
+        target=profile.direction*profile.target_m
+        n_ticks=round(profile.target_m/.05)
         # Visual-only survey markings: no collision or change to floor physics.
         course = ET.SubElement(world, "model", name="walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
@@ -87,30 +89,41 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
             ET.SubElement(m,"diffuse").text=color
-        visual("distance_axis",target/2,-.36,target+.01,.012,"0.1 0.2 0.26 1")
-        for i in range(n_ticks+1):
-            visual(f"tick_{i}",i*.05,-.36,.008,.13 if i in (0,n_ticks) else .065,
-                   "0.96 0.64 0.19 1" if i==0 else "0.10 0.76 0.68 1" if i==n_ticks else "0.95 0.95 0.95 1")
-        # Outside feet: long reference ticks at both sides of the robot.
-        visual("start_left",0,.36,.012,.14,"0.96 0.64 0.19 1")
-        visual("goal_left",target,.36,.012,.14,"0.10 0.76 0.68 1")
-        # Upright visual-only survey posts make fixed world positions easier
-        # to compare at body height; they never contact or propel the robot.
-        visual("start_post",0,-.48,.025,.025,"0.96 0.64 0.19 1",height=.36,z=.18)
-        visual("goal_post",target,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
-        # Fixed transverse lines mark BODY CENTRE start and goal, not the front feet.
-        visual("start_line",0,0,.014,.86,"0.96 0.64 0.19 1")
-        visual("goal_line",target,0,.014,.86,"0.10 0.76 0.68 1")
+        if profile.turning:
+            # Fixed world heading rays originate at the same body-centre reference.
+            # Start = +X; the goal ray rotates in the requested direction.
+            angle=profile.turn_rad*profile.cycles
+            visual("start_heading",.55,0,.70,.015,"0.96 0.64 0.19 1")
+            visual("goal_heading",.55*math.cos(angle),.55*math.sin(angle),.70,.015,
+                   "0.10 0.76 0.68 1",yaw=angle)
+            visual("turn_centre",0,0,.04,.04,"0.95 0.95 0.95 1")
+        else:
+            visual("distance_axis",target/2,-.36,abs(target)+.01,.012,"0.1 0.2 0.26 1")
+            for i in range(n_ticks+1):
+                visual(f"tick_{i}",profile.direction*i*.05,-.36,.008,.13 if i in (0,n_ticks) else .065,
+                       "0.96 0.64 0.19 1" if i==0 else "0.10 0.76 0.68 1" if i==n_ticks else "0.95 0.95 0.95 1")
+            # Outside feet: long reference ticks at both sides of the robot.
+            visual("start_left",0,.36,.012,.14,"0.96 0.64 0.19 1")
+            visual("goal_left",target,.36,.012,.14,"0.10 0.76 0.68 1")
+            # Upright visual-only survey posts make fixed world positions easier
+            # to compare at body height; they never contact or propel the robot.
+            visual("start_post",0,-.48,.025,.025,"0.96 0.64 0.19 1",height=.36,z=.18)
+            visual("goal_post",target,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
+            # Fixed transverse lines mark BODY CENTRE start and goal, not the front feet.
+            visual("start_line",0,0,.014,.86,"0.96 0.64 0.19 1")
+            visual("goal_line",target,0,.014,.86,"0.10 0.76 0.68 1")
         # Chassis-only visual markers: the physical geometry and inertia are unchanged.
         body=model.find(f"link[@name='{chassis}']")
         visual("front_blue_face",.242,0,.006,.22,"0.08 0.35 0.95 1",
                height=.105,z=0.,parent=body)
         visual("centre_roof_line",0,0,.014,.22,"0.96 0.96 0.96 1",
                height=.005,z=.063,parent=body)
-        # Ground arrow points along the explicitly labelled front (+X).
-        visual("forward_arrow_shaft",.11,-.64,.20,.018,"0.08 0.35 0.95 1")
-        visual("forward_arrow_upper",.205,-.61,.10,.018,"0.08 0.35 0.95 1",yaw=-.70)
-        visual("forward_arrow_lower",.205,-.67,.10,.018,"0.08 0.35 0.95 1",yaw=.70)
+        # For linear courses, the arrow indicates commanded travel direction.
+        if not profile.turning:
+            d=profile.direction
+            visual("forward_arrow_shaft",d*.11,-.64,.20,.018,"0.08 0.35 0.95 1")
+            visual("forward_arrow_upper",d*.205,-.61,.10,.018,"0.08 0.35 0.95 1",yaw=-d*.70)
+            visual("forward_arrow_lower",d*.205,-.67,.10,.018,"0.08 0.35 0.95 1",yaw=d*.70)
         camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
         if camera is not None:
             # View from -Y towards +Y, so world +X is screen-right.

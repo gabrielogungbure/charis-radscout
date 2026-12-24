@@ -76,3 +76,43 @@ class WalkTests(unittest.TestCase):
             else:
                 with self.assertRaises(RuntimeError):
                     cycle_metrics(*args)
+
+    def test_reverse_cycle_rejects_forward_and_in_place(self):
+        for advance in (-.06,0.,.06):
+            final=(advance,0,.3594)
+            feet={l:(q[0]+advance,q[1],q[2]) for l,q in self.feet.items()}
+            args=(self.start,self.feet,final,(0.,0.,0.),feet,self.nominal,self.nominal,.04,.085,.03,-1)
+            if advance<0:
+                self.assertAlmostEqual(cycle_metrics(*args)["body_advance_m"],.06)
+            else:
+                with self.assertRaises(RuntimeError):
+                    cycle_metrics(*args)
+
+    def test_turn_acceptance_requires_real_yaw_and_rotated_feet(self):
+        import math
+        from walk_cycle import turn_cycle_metrics,rotation_advance,validate_turn_course
+        for sign in (-1,1):
+            angle=sign*math.radians(10)
+            feet={l:(p[0]*math.cos(angle)-p[1]*math.sin(angle),p[0]*math.sin(angle)+p[1]*math.cos(angle),p[2])
+                  for l,p in self.feet.items()}
+            m=turn_cycle_metrics(self.start,0.,self.feet,self.start,(0.,0.,angle),feet,self.nominal,self.nominal,angle,.014)
+            self.assertAlmostEqual(m["body_turn_rad"],abs(angle))
+            for invalid in (0.,-angle):
+                with self.assertRaises(RuntimeError):
+                    rotation_advance(self.start,self.start,0.,invalid,sign)
+            with self.assertRaises(RuntimeError):
+                turn_cycle_metrics(self.start,0.,self.feet,self.start,(0.,0.,angle),self.feet,self.nominal,self.nominal,angle,.014)
+            with self.assertRaises(RuntimeError):
+                rotation_advance(self.start,(.05,0.,.3594),0.,angle,sign)
+            advance,drift=validate_turn_course(self.start,self.start,0.,3*angle,sign,True)
+            self.assertAlmostEqual(advance,math.radians(30))
+            self.assertEqual(drift,0.)
+            with self.assertRaises(RuntimeError):
+                validate_turn_course(self.start,self.start,0.,angle,sign,True)
+
+    def test_native_heading_must_match_stream(self):
+        from walk_cycle import check_world_heading
+        check_world_heading(.5,.501,.499)
+        for triple in ((.5,.0,.0),(.5,.49,.52),(.5,float("nan"),.5)):
+            with self.assertRaises(RuntimeError):
+                check_world_heading(*triple)

@@ -1,5 +1,6 @@
 """Immutable, bounded simulation walking profiles (metres)."""
 from dataclasses import dataclass
+import math
 
 
 @dataclass(frozen=True)
@@ -15,12 +16,34 @@ class WalkProfile:
     max_full_m: float
     min_foot_m: float
     min_stage_foot_m: float
+    motion: str = "forward"
+    turn_rad: float = 0.
+
+    @property
+    def turning(self):
+        return self.motion in ("left","right")
+
+    @property
+    def direction(self):
+        return -1 if self.motion in ("reverse","right") else 1
+
+    @property
+    def yaw_limit(self):
+        return .85 if self.turning else .22
+
+    @property
+    def heading_target_deg(self):
+        return math.degrees(self.turn_rad*self.cycles)
 
 
 PROFILES = {
     "short": WalkProfile("short", .030, .25, 8, .42, .015, .065, .225, .32, .010, .010),
     "wide": WalkProfile("wide", .060, .50, 8, .70, .045, .085, .45, .56, .035, .025),
     "long": WalkProfile("long", .080, 1.00, 12, 1.34, .060, .105, 1.00, 1.13, .050, .040),
+    "reverse": WalkProfile("reverse", .060, .25, 4, .43, .040, .085, .215, .30, .030, .020, "reverse"),
+    "left": WalkProfile("left", 0., 0., 3, .30, 0., 0., 0., 0., .014, .012, "left", math.radians(10)),
+    "right": WalkProfile("right", 0., 0., 3, .30, 0., 0., 0., 0., .014, .012, "right", -math.radians(10)),
+
 }
 
 
