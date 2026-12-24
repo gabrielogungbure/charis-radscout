@@ -119,8 +119,10 @@ def main():
             drift.set(f"{y*1000:+.1f} mm" if y is not None else "—")
             cycles.set(f"{d.get('completed',0)} / {d.get('limit',8)}")
             measured=d.get("native_travel_m")
-            native.set(f"Gazebo world travel: {measured*100:.1f} cm (last verified)" if measured is not None
-                       else "Gazebo world travel: — (verified at cycle boundaries)")
+            world_text=f"Gazebo world travel: {measured*100:.1f} cm (last verified)" if measured is not None else "Gazebo world travel: —"
+            native.set(f"{world_text} | Scene: {d.get('scene_status','not checked')}")
+            if d.get("pose_stale"):
+                status.set(status.get()+" — last measurements retained")
             run.configure(text="▶  Resume" if state=="STOPPED" else "▶  Run",
                           state="normal" if state in ("READY","STOPPED") and node.run.service_is_ready() else "disabled")
             stop.configure(state="normal" if state=="RUNNING" and node.stop.service_is_ready() else "disabled")

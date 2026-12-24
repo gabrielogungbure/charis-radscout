@@ -150,3 +150,34 @@ This is still the bounded quasi-static 25 cm experiment, not a dynamic
 walking controller or a one-metre acceptance trial. The native query
 validates simulator model coordinates; it does not validate GUI renderer
 synchronisation by itself.
+
+
+## Visual/world discrepancy investigation
+
+The owner's next recording showed 3 cycles and 9.7 cm native world travel,
+4 cycles and 12.9 cm, then 5 cycles and 16.1 cm; the visual displacement
+was not convincing. The stop hold failed with a native CLI response
+"No model named <radscout> was found" from the correct world, despite
+successful native queries at previous cycle endpoints. Headless CI
+independently verified 258.0 mm across eight cycles and Stop/Resume/Stop.
+
+- The new blue front face is on the URDF +X/front side. A white roof
+  stripe marks the body centre. The ground arrow points +X (screen-right
+  in the initial side view), amber marks centre X=0, teal marks centre
+  X=0.25 m. These are visual-only, not collision geometry or propulsion.
+- Try the default renderer first; `ros2 launch radscout_control walk.launch.py gui_engine:=ogre`
+  enables the alternative Ogre renderer if installed. It changes the
+  GUI engine only, not Gazebo physics. Do not claim it cures the discrepancy
+  until confirmed visually. A headless server may also be viewed separately
+  with `gz sim -g` in the same GZ_PARTITION for diagnosis.
+- Native CLI queries retry up to three times on empty/timeouts or the exact
+  "no model" response in the intended world. Wrong-world, malformed, or
+  inconsistent real poses still fail. No missing sample is accepted.
+- At each native pose checkpoint also try querying the SceneBroadcaster
+  dynamic pose topic. Record match/mismatch/unavailable independently
+  of the physics verdict. This does not prove the GUI actually rendered
+  the pose. The panel retains the last recorded path on a paused failure.
+
+The native physics pose, odometry and scene broadcast must be distinguished
+from what the 3D renderer displays. No root renderer defect is yet confirmed.
+The stride and eight-cycle budget remain unchanged.

@@ -1,6 +1,7 @@
 """Simulation-only bounded walking session, contact receipt checks and trajectory scaling."""
 from dataclasses import replace
 import math
+import json
 import threading
 import time
 
@@ -154,3 +155,29 @@ def world_cycle_advance(previous,current):
     if not all(map(math.isfinite,(*previous,*current))) or not .015<=advance<=.065 or lateral>.035:
         raise RuntimeError(f"Native Gazebo world displacement outside cycle limits: dx={advance:.4f}, dy={lateral:.4f}")
     return advance
+
+
+def retryable_native_pose_response(raw, world):
+    """Recognise empty output or the exact transient named-model lookup miss."""
+    if not raw.strip():
+        return True
+    return (f"world [{world}]" in raw and "No model named <radscout> was found" in raw
+            and "Pose [ XYZ" not in raw)
+
+
+def scene_model_position(raw, name="radscout"):
+    """Read only the uniquely named top-level model in a SceneBroadcaster Pose_V."""
+    data=json.loads(raw)
+    if not isinstance(data,dict) or not isinstance(data.get("pose"),list):
+        raise ValueError("Invalid scene Pose_V object")
+    poses=[p for p in data["pose"] if isinstance(p,dict) and p.get("name")==name]
+    if len(poses)!=1 or "position" not in poses[0]:
+        raise ValueError(f"Expected one named {name} scene model position, found {len(poses)}")
+    p=poses[0]["position"]
+    if not isinstance(p,dict):
+        raise ValueError("Invalid scene position")
+    # Protobuf JSON can omit scalar zero fields.
+    xyz=tuple(float(p.get(axis,0.)) for axis in ("x","y","z"))
+    if not all(map(math.isfinite,xyz)):
+        raise ValueError("Nonfinite scene model position")
+    return xyz

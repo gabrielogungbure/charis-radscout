@@ -20,6 +20,9 @@ def configure(context):
     gui = LaunchConfiguration("gui").perform(context).lower()
     if gui not in ("true", "false"):
         raise ValueError("gui must be true or false")
+    gui_engine = LaunchConfiguration("gui_engine").perform(context).lower()
+    if gui_engine not in ("ogre2","ogre"):
+        raise ValueError("gui_engine must be ogre2 or ogre")
     pose_stream = LaunchConfiguration("pose_stream").perform(context).lower()
     if pose_stream not in ("true", "false"):
         raise ValueError("pose_stream must be true or false")
@@ -36,7 +39,7 @@ def configure(context):
                         "--nominal", str(desc / "config/nominal_pose.json"),
                         "--controllers", str(control / "config/fixture_controllers.yaml"),
                         "--baseline", str(gazebo / "worlds/baseline.sdf"),
-                        "--output", str(tmp)]
+                        "--output", str(tmp), "--gui-engine", gui_engine]
         if pose_stream == "true":
             command.append("--pose-stream")
         if walk_course=="true":
@@ -112,6 +115,7 @@ def configure(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Start graphical supported-standing experiment"),
+        DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),
         OpaqueFunction(function=configure),

@@ -32,7 +32,7 @@ from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin
 from walk_cycle import cycle_metrics
 from pose_stream import HoldRecorder
-from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance
+from operator_core import CYCLES, TARGET_M, RADIUS_M, WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
 
 
 class WalkMonitor(PoseSubscriber):
@@ -42,6 +42,7 @@ class WalkMonitor(PoseSubscriber):
         self.contacts=ContactBuffer()
         self.origin=None
         self.native_travel=None
+        self.scene_status="not checked"
         self.points=[]
         self.path=RosPath()
         self.path.header.frame_id=POSE_FRAME
@@ -86,7 +87,7 @@ class WalkMonitor(PoseSubscriber):
 
     def publish_telemetry(self):
         values=self.gate.snapshot()
-        values.update({"target_m":TARGET_M,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel})
+        values.update({"target_m":TARGET_M,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel,"scene_status":self.scene_status})
         try:
             sample=self.buffer.fresh(timeout=0.,require_clock=True)
             if self.origin is not None:
@@ -114,6 +115,11 @@ class WalkMonitor(PoseSubscriber):
                 values["path"]=[(x-self.origin[0],y-self.origin[1]) for x,y in self.points]
         except RuntimeError:
             values["pose_stale"]=True
+            if self.origin is not None and self.points:
+                x,y=self.points[-1]
+                values["forward_m"]=x-self.origin[0]
+                values["lateral_m"]=y-self.origin[1]
+                values["path"]=[(px-self.origin[0],py-self.origin[1]) for px,py in self.points]
         self.telemetry.publish(String(data=json.dumps(values)))
 
 
@@ -170,24 +176,53 @@ def main():
         # stream or the motion plan. Query only with joints at rest.
         before=guard(stream,radius=RADIUS_M)
         raw=""
-        for attempt in range(2):
+        retry_notes=[]
+        for attempt in range(3):
             try:
-                raw=subprocess.run(["gz","model","-m","radscout","--pose"],check=True,
-                    capture_output=True,text=True,timeout=10).stdout
+                result=subprocess.run(["gz","model","-m","radscout","--pose"],check=False,
+                    capture_output=True,text=True,timeout=10)
+                raw=result.stdout
+                if result.returncode and not retryable_native_pose_response(raw,WORLD):
+                    raise RuntimeError(f"Native model query failed: {result.stderr or raw}")
             except subprocess.TimeoutExpired:
                 raw=""
-            if raw.strip():
+            if not retryable_native_pose_response(raw,WORLD):
                 break
-            print(f"WARNING: native pose query empty or timed out ({label}, attempt {attempt+1}/2).",flush=True)
-        if not raw.strip():
-            raise RuntimeError(f"No native Gazebo model pose for {label}")
+            retry_notes.append(raw.strip() or "empty/timed out")
+            print(f"WARNING: native pose unavailable ({label}, attempt {attempt+1}/3): {retry_notes[-1]}",flush=True)
+            if attempt<2:
+                time.sleep(.25)
+        if retryable_native_pose_response(raw,WORLD):
+            raise RuntimeError(f"No native Gazebo model pose for {label} after 3 attempts")
         xyz,rpy=parse_model_pose(raw,WORLD)
         after=guard(stream,radius=RADIUS_M)
         row={"label":label,"world_xyz":xyz,"world_rpy":rpy,"odom_before":before.xyz,
-             "odom_after":after.xyz,"odom_before_ns":before.stamp_ns,"odom_after_ns":after.stamp_ns}
+             "odom_after":after.xyz,"odom_before_ns":before.stamp_ns,"odom_after_ns":after.stamp_ns,
+             "native_query_retries":retry_notes}
         world_checks.append(row)
         check_world_pose(xyz,before.xyz,after.xyz)
         print(f"PASS: native Gazebo model pose ({label}): xyz={xyz}; streamed={after.xyz}.",flush=True)
+        # This is a visualization diagnostic, not a replacement for a native
+        # physics pose. SceneBroadcaster publishes poses but we cannot inspect
+        # the remote GUI renderer itself. Keep a separate result.
+        try:
+            topic=f"/world/{WORLD}/dynamic_pose/info"
+            output=subprocess.run(["gz","topic","--echo","--topic",topic,"-n","1","--json-output"],
+                capture_output=True,text=True,check=True,timeout=4).stdout
+            scene_xyz=scene_model_position(output)
+        except (ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
+            scene_xyz=None
+            row["scene"]={"status":"unavailable","reason":str(exc)}
+            monitor.scene_status="unavailable"
+            print(f"WARNING: scene pose diagnostic unavailable ({label}): {exc}",flush=True)
+        scene_after=guard(stream,radius=RADIUS_M)
+        check_world_pose(xyz,before.xyz,scene_after.xyz)
+        if scene_xyz is not None:
+            error=math.dist(scene_xyz,xyz)
+            status="match" if error<=.010 else "mismatch"
+            row["scene"]={"status":status,"xyz":scene_xyz,"difference_m":error}
+            monitor.scene_status=status
+            print(f"SCENE DIAGNOSTIC ({label}): {status}; xyz={scene_xyz}; native difference={error*1000:.1f} mm.",flush=True)
         return xyz
 
     def release_support():

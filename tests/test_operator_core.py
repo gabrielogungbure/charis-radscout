@@ -6,7 +6,7 @@ import time
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src/radscout_control/scripts"))
-from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance
+from operator_core import WalkGate, ContactBuffer, contact_pair, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import plan_step
 from test_crawl_kinematics import model
@@ -103,6 +103,36 @@ class OperatorTests(unittest.TestCase):
         for leg in LEGS:
             c.ingest(leg,[(f"radscout::{leg}_shank::foot","ground::floor::floor_collision")])
         self.assertEqual(initial_contact_source(c,lambda _:self.fail("Unexpected fallback"),after,timeout=.01),"ros_stream")
+
+    def test_transient_native_lookup_retry_is_exact_and_world_specific(self):
+        missing="Requesting state for world [radscout_standing]...\nNo model named <radscout> was found"
+        self.assertTrue(retryable_native_pose_response(missing,"radscout_standing"))
+        self.assertTrue(retryable_native_pose_response("","radscout_standing"))
+        self.assertFalse(retryable_native_pose_response(missing,"other"))
+        self.assertFalse(retryable_native_pose_response(missing.replace("radscout>","other>"),"radscout_standing"))
+
+    def test_scene_model_position_requires_unique_exact_name(self):
+        raw=json.dumps({"pose":[{"name":"radscout::body_link","position":{"x":0.}},
+                                 {"name":"radscout","position":{"x":.161,"z":.359}}]})
+        self.assertEqual(scene_model_position(raw),(.161,0.,.359))
+        with self.assertRaises(ValueError):
+            scene_model_position('{"pose":[{"name":"radscout::body_link","position":{}}]}')
+        with self.assertRaises(ValueError):
+            scene_model_position('{"pose":[{"name":"radscout","position":{}},{"name":"radscout","position":{}}]}')
+
+    def test_forward_visual_reference_is_on_positive_x_without_collision(self):
+        helper=test_standing_source.StandingSourceTests()
+        original=helper.model()
+        root=build_standing_world(helper.world(),original,pose_stream=True,walk_course=True,gui_engine="ogre")
+        world=root.find("world")
+        body=world.find("model[@name='radscout']/link[@name='body_link']")
+        self.assertGreater(float(body.findtext("visual[@name='front_blue_face']/pose").split()[0]),0.)
+        self.assertEqual(float(body.findtext("visual[@name='centre_roof_line']/pose").split()[0]),0.)
+        self.assertFalse(body.findall("collision"))
+        course=world.find("model[@name='walking_distance_scale']")
+        self.assertEqual(float(course.findtext(".//visual[@name='start_line']/pose").split()[0]),0.)
+        self.assertEqual(float(course.findtext(".//visual[@name='goal_line']/pose").split()[0]),.25)
+        self.assertEqual(world.findtext("gui/plugin[@filename='MinimalScene']/engine"),"ogre")
 
     def test_visual_course_has_no_collisions(self):
         helper=test_standing_source.StandingSourceTests()

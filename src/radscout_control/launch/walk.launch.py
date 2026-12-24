@@ -39,6 +39,7 @@ def generate_launch_description():
     root = Path(get_package_share_directory("radscout_control"))
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true", description="Show Gazebo"),
+        DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("panel", default_value="true", description="Show walking panel"),
         DeclareLaunchArgument("report_dir", default_value="", description="Optional fresh evidence directory"),
         DeclareLaunchArgument("exit_on_complete", default_value="false", description="Exit after acceptance"),
@@ -46,7 +47,7 @@ def generate_launch_description():
         SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
         SetEnvironmentVariable("GZ_PARTITION", "radscout_standing"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/standing.launch.py")),
-            launch_arguments={"gui":LaunchConfiguration("gui"),"pose_stream":"true","walk_course":"true"}.items()),
+            launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),"pose_stream":"true","walk_course":"true"}.items()),
         OpaqueFunction(function=configure_operator),
         Node(package="radscout_control", executable="walk_panel.py", output="screen",
              condition=IfCondition(LaunchConfiguration("panel"))),

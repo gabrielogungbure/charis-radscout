@@ -19,7 +19,7 @@ POSE_FRAME = "radscout_sim_world"
 BODY_FRAME = "radscout_sim_body"
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2"):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -27,6 +27,11 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
     anchor = model.find("joint[@name='fixture_world_anchor']")
     chassis = anchor.findtext("child")
     model.remove(anchor)
+    if gui_engine not in ("ogre2","ogre"):
+        raise ValueError("Unsupported GUI rendering engine")
+    engine=world.find("gui/plugin[@filename='MinimalScene']/engine")
+    if engine is not None:
+        engine.text=gui_engine
     model.find("pose").text = f"0 0 {HEIGHT} 0 0 0"
 
     # Separate collision-free static support: only the detachable joint carries
@@ -70,9 +75,9 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         course = ET.SubElement(world, "model", name="walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
         link = ET.SubElement(course, "link", name="scale")
-        def visual(name, x, y, sx, sy, color, height=.003, z=.002):
-            v=ET.SubElement(link,"visual",name=name)
-            ET.SubElement(v,"pose").text=f"{x} {y} {z} 0 0 0"
+        def visual(name, x, y, sx, sy, color, height=.003, z=.002, parent=link, yaw=0.):
+            v=ET.SubElement(parent,"visual",name=name)
+            ET.SubElement(v,"pose").text=f"{x} {y} {z} 0 0 {yaw}"
             ET.SubElement(ET.SubElement(ET.SubElement(v,"geometry"),"box"),"size").text=f"{sx} {sy} {height}"
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
@@ -88,9 +93,23 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         # to compare at body height; they never contact or propel the robot.
         visual("start_post",0,-.48,.025,.025,"0.96 0.64 0.19 1",height=.36,z=.18)
         visual("goal_post",.25,-.48,.025,.025,"0.10 0.76 0.68 1",height=.36,z=.18)
+        # Fixed transverse lines mark BODY CENTRE start and goal, not the front feet.
+        visual("start_line",0,0,.014,.86,"0.96 0.64 0.19 1")
+        visual("goal_line",.25,0,.014,.86,"0.10 0.76 0.68 1")
+        # Chassis-only visual markers: the physical geometry and inertia are unchanged.
+        body=model.find(f"link[@name='{chassis}']")
+        visual("front_blue_face",.242,0,.006,.22,"0.08 0.35 0.95 1",
+               height=.105,z=0.,parent=body)
+        visual("centre_roof_line",0,0,.014,.22,"0.96 0.96 0.96 1",
+               height=.005,z=.063,parent=body)
+        # Ground arrow points along the explicitly labelled front (+X).
+        visual("forward_arrow_shaft",.11,-.64,.20,.018,"0.08 0.35 0.95 1")
+        visual("forward_arrow_upper",.205,-.61,.10,.018,"0.08 0.35 0.95 1",yaw=-.70)
+        visual("forward_arrow_lower",.205,-.67,.10,.018,"0.08 0.35 0.95 1",yaw=.70)
         camera=world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
         if camera is not None:
-            camera.text="1.1 -1.25 1.15 0 0.48 2.37"
+            # View from -Y towards +Y, so world +X is screen-right.
+            camera.text="0.125 -1.85 1.25 0 0.52 1.57079632679"
     return tree
 
 
@@ -115,6 +134,7 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--pose-stream', action='store_true')
     parser.add_argument('--walk-course', action='store_true')
+    parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
     import xacro
     robot = ET.fromstring(xacro.process_file(str(args.description)).toxml())
@@ -125,7 +145,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)
