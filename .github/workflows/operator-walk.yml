@@ -1,7 +1,7 @@
-name: RadScout operator walk — one-metre challenge
+name: RadScout variable speed locomotion
 on:
   push:
-    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre']
+    branches: [main, 'feat/v0.4-operator-walk', 'feat/v0.4.5-wide-stride', 'feat/v0.4.6-one-metre', 'feat/v0.4.7-variable-speed']
     paths:
       - 'src/**'
       - 'scripts/check_control_fixture.sh'
@@ -22,7 +22,7 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     container:
       image: ros:jazzy-ros-base-noble
     defaults:
@@ -62,14 +62,31 @@ jobs:
           colcon build --symlink-install
       - name: Verify live fixed-base motion and feedback
         run: bash scripts/check_control_fixture.sh
-      - name: Verify operator Run, Stop, Resume and second Stop with native world pose
-        run: bash scripts/check_operator_walk.sh stop long
-      - name: Verify full one-metre walk (12 cycles)
-        run: bash scripts/check_operator_walk.sh full long
+      - name: Verify slow-to-fast selection, reject running changes, Stop/Resume/Stop
+        run: bash scripts/check_operator_walk.sh stop long normal
+      - name: Verify one-metre normal-speed baseline
+        run: bash scripts/check_operator_walk.sh full long normal
+      - name: Verify one-metre fast walk
+        run: bash scripts/check_operator_walk.sh full long fast
+      - name: Compare measured normal and fast simulated speed
+        run: |
+          python3 - <<'PYTEST'
+          import json
+          from pathlib import Path
+          root=Path("log/radscout-operator-ci")
+          def result(speed):
+              files=list(root.glob(f"full-long-{speed}-*/summary.json"))
+              assert len(files)==1, files
+              return json.loads(files[0].read_text())["timing"]
+          normal,fast=result("normal"),result("fast")
+          assert fast["verified_avg_mps"]>normal["verified_avg_mps"], (normal,fast)
+          assert fast["active_sim_s"]<normal["active_sim_s"], (normal,fast)
+          print(f"PASS: fast achieved {fast['verified_avg_mps']/normal['verified_avg_mps']:.2f}x measured average speed; active sim time {normal['active_sim_s']:.2f}s -> {fast['active_sim_s']:.2f}s.")
+          PYTEST
       - name: Regression — full 50 cm wide-stride walk
-        run: bash scripts/check_operator_walk.sh full wide
+        run: bash scripts/check_operator_walk.sh full wide normal
       - name: Regression — full 25 cm short-stride walk
-        run: bash scripts/check_operator_walk.sh full short
+        run: bash scripts/check_operator_walk.sh full short normal
       - name: Preserve diagnostics
         if: always()
         uses: actions/upload-artifact@v4

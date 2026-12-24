@@ -17,6 +17,7 @@ class PanelNode(Node):
         self.create_subscription(String,"/radscout/walk/telemetry",self.telemetry,10)
         self.run=self.create_client(Trigger,"/radscout/walk/run")
         self.stop=self.create_client(Trigger,"/radscout/walk/stop")
+        self.speed_clients={s:self.create_client(Trigger,f"/radscout/walk/speed/{s}") for s in ("slow","normal","fast")}
 
     def telemetry(self,msg):
         try:
@@ -36,8 +37,8 @@ def main():
         rclpy.shutdown()
         return 1
     root.title("RadScout | Walking control")
-    root.geometry("580x520")
-    root.minsize(520,480)
+    root.geometry("690x655")
+    root.minsize(600,590)
     root.configure(bg="#101820")
     styles=ttk.Style()
     styles.theme_use("clam")
@@ -46,6 +47,8 @@ def main():
     styles.configure("Heading.TLabel",font=("DejaVu Sans",18,"bold"),foreground="#f3f7f8")
     styles.configure("Value.TLabel",font=("DejaVu Sans",24,"bold"),foreground="#66ddcb")
     styles.configure("TButton",font=("DejaVu Sans",11,"bold"),padding=10)
+    styles.configure("TRadiobutton",background="#101820",foreground="#dce4e8",font=("DejaVu Sans",11))
+    styles.map("TRadiobutton",background=[("active","#1c2933")],foreground=[("disabled","#77858e")])
     outer=ttk.Frame(root,padding=18)
     outer.pack(fill="both",expand=True)
     ttk.Label(outer,text="RadScout walking control",style="Heading.TLabel").pack(anchor="w")
@@ -65,6 +68,15 @@ def main():
     ttk.Label(outer,textvariable=profile_text).pack(anchor="w",pady=(6,0))
     native=tk.StringVar(value="Gazebo world travel: — (verified at cycle boundaries)")
     ttk.Label(outer,textvariable=native).pack(anchor="w",pady=(8,0))
+    speed_row=ttk.Frame(outer)
+    speed_row.pack(fill="x",pady=(10,0))
+    ttk.Label(speed_row,text="Gait speed").pack(side="left",padx=(0,12))
+    speed_var=tk.StringVar(value="")
+    speed_buttons={}
+    speed_detail=tk.StringVar(value="Choose speed when ready or stopped.")
+    ttk.Label(outer,textvariable=speed_detail).pack(anchor="w",pady=(5,0))
+    timing_text=tk.StringVar(value="Verified average velocity: —  |  Active time: —")
+    ttk.Label(outer,textvariable=timing_text).pack(anchor="w",pady=(5,0))
     plot=tk.Canvas(outer,bg="#1c2933",highlightthickness=1,highlightbackground="#43545e",height=255)
     plot.pack(fill="both",expand=True,pady=14)
     controls=ttk.Frame(outer)
@@ -76,6 +88,11 @@ def main():
             return
         pending[0]=client.call_async(Trigger.Request())
         feedback.set("Sending command…")
+    for name in ("slow","normal","fast"):
+        btn=ttk.Radiobutton(speed_row,text=name.capitalize(),variable=speed_var,value=name,
+                            command=lambda selected=name:request(node.speed_clients[selected]),state="disabled")
+        btn.pack(side="left",padx=(0,16))
+        speed_buttons[name]=btn
     run=ttk.Button(controls,text="▶  Run",command=lambda:request(node.run),state="disabled")
     stop=ttk.Button(controls,text="■  Stop at cycle end",command=lambda:request(node.stop),state="disabled")
     run.pack(side="left",fill="x",expand=True,padx=(0,5))
@@ -117,6 +134,15 @@ def main():
         d=node.data
         if d:
             state=d.get("state","")
+            speed_var.set(d.get("speed","normal"))
+            info=d.get("speed_plan",{})
+            if "planned_cycle_s" in info:
+                speed_detail.set(f"{speed_var.get().capitalize()} · {info['planned_cycle_s']:.1f} s planned per cycle (select while ready or stopped)")
+            avg=d.get("verified_avg_mps")
+            if avg is not None:
+                timing_text.set(f"Verified avg: {avg:.4f} m/s  |  Active: {d['active_sim_s']:.1f} s sim / {d['active_wall_s']:.1f} s wall")
+            for name,btn in speed_buttons.items():
+                btn.configure(state="normal" if state in ("READY","STOPPED") and pending[0] is None and node.speed_clients[name].service_is_ready() else "disabled")
             profile_text.set(f"{d.get('profile','short').capitalize()} stride: {d.get('stride_m',.03)*100:.0f} cm | Course: {d.get('target_m',.25)*100:.0f} cm")
             status.set(f"{state} — {d.get('detail','')}")
             x,y=d.get("forward_m"),d.get("lateral_m")
@@ -129,7 +155,7 @@ def main():
             if d.get("pose_stale"):
                 status.set(status.get()+" — last measurements retained")
             run.configure(text="▶  Resume" if state=="STOPPED" else "▶  Run",
-                          state="normal" if state in ("READY","STOPPED") and node.run.service_is_ready() else "disabled")
+                          state="normal" if state in ("READY","STOPPED") and pending[0] is None and node.run.service_is_ready() else "disabled")
             stop.configure(state="normal" if state=="RUNNING" and node.stop.service_is_ready() else "disabled")
             draw(d)
         if pending[0] is not None and pending[0].done():

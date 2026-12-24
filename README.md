@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.4.6 development — one-metre walking challenge.** The [v0.4.5 wide-stride checkpoint](docs/WIDE_STRIDE_CHECKPOINT.md) passed CI and owner-local GUI testing (51.6 cm measured travel, 8.4 mm lateral drift, eight cycles, stable hold and native world/scene agreement). The new [one-metre checkpoint](docs/ONE_METRE_CHECKPOINT.md) adds a bounded 80 mm stride and 12-cycle course, retains the earlier 30 mm and 60 mm profiles, and requires at least 1.00 m of independently measured forward travel. Offline tests pass; live v0.4.6 acceptance is pending. Dynamic walking and velocity commands remain later gates.
+**v0.4.7 development — variable-speed quasi-static locomotion.** The [one-metre checkpoint](docs/ONE_METRE_CHECKPOINT.md) passed CI (1.0284 m native world travel) and owner-local testing (1.028 m displayed, 11.9 mm lateral drift, stable standing). The new [variable-speed checkpoint](docs/VARIABLE_SPEED_CHECKPOINT.md) adds Slow, Normal and Fast presets, interlocked selection while READY or STOPPED, bounded stage retiming and measured average velocity and active travel time. The normal gait and all stride profiles are retained. Offline tests pass; live fast-gait acceptance remains pending.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

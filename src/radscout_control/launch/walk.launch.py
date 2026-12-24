@@ -20,7 +20,10 @@ def configure_operator(context):
     profile = LaunchConfiguration("profile").perform(context)
     if profile not in ("short","wide","long"):
         raise ValueError("profile must be short, wide or long")
-    arguments = ["--profile", profile]
+    speed=LaunchConfiguration("speed").perform(context)
+    if speed not in ("slow","normal","fast"):
+        raise ValueError("speed must be slow, normal or fast")
+    arguments = ["--profile", profile, "--speed", speed]
     if report_dir:
         arguments.extend(["--report-dir", report_dir])
     if exit_on_complete == "true":
@@ -46,6 +49,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="true", description="Show Gazebo"),
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("profile",default_value="long",description="Long (80 mm), wide (60 mm), or short (30 mm) stride"),
+        DeclareLaunchArgument("speed",default_value="normal",description="Initial speed preset: slow, normal, fast"),
         DeclareLaunchArgument("panel", default_value="true", description="Show walking panel"),
         DeclareLaunchArgument("report_dir", default_value="", description="Optional fresh evidence directory"),
         DeclareLaunchArgument("exit_on_complete", default_value="false", description="Exit after acceptance"),

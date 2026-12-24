@@ -11,10 +11,17 @@ CYCLES=8
 TARGET_M=.25
 RADIUS_M=.42
 TEMPO=1.5
+SPEEDS=("slow","normal","fast")
+FAST_MAX_TEMPO=2.2
+FAST_DESIGN_JOINT_SPEED=1.10
+MAX_JOINT_SPEED=1.2
 
 
 class WalkGate:
-    def __init__(self, limit=CYCLES):
+    def __init__(self, limit=CYCLES, speed="normal"):
+        if speed not in SPEEDS:
+            raise ValueError("Unknown speed preset")
+        self.speed=speed
         self.lock=threading.RLock()
         self.limit=limit
         self.state="STARTUP"
@@ -24,6 +31,16 @@ class WalkGate:
     def set(self,state,detail):
         with self.lock:
             self.state,self.detail=state,detail
+
+    def select_speed(self,speed):
+        with self.lock:
+            if speed not in SPEEDS:
+                return False,"Unknown speed preset."
+            if self.state not in ("READY","STOPPED") or self.completed>=self.limit:
+                return False,"Speed selection requires READY or verified STOPPED."
+            self.speed=speed
+            self.detail=f"{speed.capitalize()} speed selected; click {'Resume' if self.state=='STOPPED' else 'Run'}"
+            return True,self.detail
 
     def run(self):
         with self.lock:
@@ -58,25 +75,80 @@ class WalkGate:
 
     def snapshot(self):
         with self.lock:
-            return {"state":self.state,"completed":self.completed,"limit":self.limit,"detail":self.detail}
+            return {"state":self.state,"completed":self.completed,"limit":self.limit,"detail":self.detail,"speed":self.speed}
 
 
-def scaled_plan(stages,nominal,tempo=TEMPO):
-    if not 1<=tempo<=TEMPO:
-        raise ValueError("Unsupported walking tempo")
+def _stage_peaks(stages,nominal):
     qprev=tuple(nominal[n] for n in JOINTS)
     result=[]
     for stage in stages:
-        points=[]
+        peak=0.
         tprev=0.
         for t,q in stage.points:
-            ts=round(t/tempo,6)
-            if ts<=tprev or max(abs(a-b)/(ts-tprev) for a,b in zip(q,qprev))>1.2:
-                raise ValueError("Rescaled trajectory exceeds joint velocity limit")
-            points.append((ts,q))
-            tprev,qprev=ts,q
-        result.append(replace(stage,points=tuple(points)))
+            if len(q)!=len(JOINTS) or not math.isfinite(t) or t<=tprev or not all(map(math.isfinite,q)):
+                raise ValueError("Invalid trajectory sample")
+            peak=max(peak,max(abs(a-b)/(t-tprev) for a,b in zip(q,qprev)))
+            tprev,qprev=t,q
+        if not stage.points:
+            raise ValueError("Empty trajectory stage")
+        result.append(peak)
     return result
+
+
+def _retime(stages,tempos,nominal):
+    if len(stages)!=len(tempos):
+        raise ValueError("A tempo is required for every stage")
+    result=[]
+    for stage,tempo in zip(stages,tempos):
+        if not math.isfinite(tempo) or tempo<=0:
+            raise ValueError("Invalid trajectory tempo")
+        result.append(replace(stage,points=tuple((round(t/tempo,6),q) for t,q in stage.points)))
+    if max(_stage_peaks(result,nominal),default=0.)>MAX_JOINT_SPEED:
+        raise ValueError("Rescaled trajectory exceeds joint velocity limit")
+    return result
+
+
+def scaled_plan(stages,nominal,tempo=TEMPO):
+    """Legacy uniformly scaled normal/slow plan."""
+    if not 1<=tempo<=TEMPO:
+        raise ValueError("Unsupported walking tempo")
+    return _retime(stages,[tempo]*len(stages),nominal)
+
+
+def plan_for_speed(stages,nominal,speed):
+    """Retiming only; keep all joint samples, leg order, and Cartesian endpoints."""
+    if speed not in SPEEDS:
+        raise ValueError("Unknown speed preset")
+    if speed=="fast":
+        # Limit each stage independently, with headroom below the hard cap.
+        # Small time rounding is included in the final segment speed check.
+        tempos=[min(FAST_MAX_TEMPO,FAST_DESIGN_JOINT_SPEED/p) if p>0 else FAST_MAX_TEMPO
+                for p in _stage_peaks(stages,nominal)]
+        result=_retime(stages,tempos,nominal)
+    else:
+        tempos=[1. if speed=="slow" else TEMPO]*len(stages)
+        result=_retime(stages,tempos,nominal)
+    return result,{"name":speed,"planned_cycle_s":sum(s.points[-1][0] for s in result),
+                   "peak_joint_rad_s":max(_stage_peaks(result,nominal)),
+                   "stage_tempos":tempos}
+
+
+def cycle_timing(sim_start_ns,sim_end_ns,wall_start,wall_end,advance_m):
+    """Measured verified active cycle interval, excluding inter-cycle holds."""
+    sim_s=(sim_end_ns-sim_start_ns)/1e9
+    wall_s=wall_end-wall_start
+    if not all(map(math.isfinite,(sim_s,wall_s,advance_m))) or min(sim_s,wall_s,advance_m)<=0:
+        raise RuntimeError("Invalid measured cycle timing or displacement")
+    return {"active_sim_s":sim_s,"active_wall_s":wall_s,"verified_forward_mps":advance_m/sim_s}
+
+
+def summarize_timing(cycles):
+    sim=sum(c["active_sim_s"] for c in cycles)
+    wall=sum(c["active_wall_s"] for c in cycles)
+    travel=sum(c["native_world_advance_m"] for c in cycles)
+    return {"active_sim_s":sim,"active_wall_s":wall,
+            "verified_avg_mps":travel/sim if sim>0 else None,
+            "last_cycle_mps":cycles[-1]["verified_forward_mps"] if cycles else None}
 
 
 def contact_pair(leg,pairs):

@@ -204,3 +204,80 @@ class OperatorTests(unittest.TestCase):
             self.assertEqual(gate.snapshot()["completed"],cycle)
         self.assertEqual(gate.snapshot()["state"],"HOLDING")
         self.assertFalse(gate.run()[0])
+
+    def test_speed_selection_interlocked(self):
+        g=WalkGate(limit=3,speed="normal")
+        self.assertFalse(g.select_speed("fast")[0])
+        g.set("READY","ready")
+        self.assertFalse(g.select_speed("unsafe")[0])
+        self.assertTrue(g.select_speed("slow")[0])
+        self.assertEqual(g.snapshot()["speed"],"slow")
+        self.assertTrue(g.run()[0])
+        self.assertFalse(g.select_speed("fast")[0])
+        self.assertEqual(g.snapshot()["speed"],"slow")
+        g.stop()
+        self.assertFalse(g.select_speed("fast")[0])
+        g.cycle_finished()
+        self.assertFalse(g.select_speed("fast")[0])
+        g.set("STOPPED","verified")
+        self.assertTrue(g.select_speed("fast")[0])
+        self.assertEqual(g.snapshot()["completed"],1)
+        self.assertTrue(g.run()[0])
+        self.assertEqual(g.snapshot()["speed"],"fast")
+        g.cycle_finished()
+        g.cycle_finished()
+        g.set("COMPLETE","verified")
+        self.assertFalse(g.select_speed("normal")[0])
+        with self.assertRaises(ValueError):
+            WalkGate(speed="arbitrary")
+
+    def test_speed_plans_preserve_joint_paths_and_respect_limits(self):
+        from operator_core import plan_for_speed, SPEEDS
+        from test_quasistatic_step import StepTests
+        from walk_profile import PROFILES
+        fixture=StepTests()
+        fixture.setUp()
+        for profile in PROFILES.values():
+            original=plan_step(fixture.g,fixture.m,fixture.nominal,step_m=profile.stride_m)
+            duration={}
+            for speed in SPEEDS:
+                stages,info=plan_for_speed(original,fixture.nominal,speed)
+                self.assertEqual(info["name"],speed)
+                self.assertEqual(len(stages),13)
+                self.assertLessEqual(info["peak_joint_rad_s"],1.2)
+                duration[speed]=info["planned_cycle_s"]
+                qprev=tuple(fixture.nominal[n] for n in JOINTS)
+                for stage,base in zip(stages,original):
+                    self.assertEqual(stage.label,base.label)
+                    self.assertEqual(stage.feet,base.feet)
+                    self.assertEqual(stage.body,base.body)
+                    self.assertEqual([q for _,q in stage.points],[q for _,q in base.points])
+                    tprev=0.
+                    for t,q in stage.points:
+                        self.assertGreater(t,tprev)
+                        self.assertLessEqual(max(abs(a-b)/(t-tprev) for a,b in zip(q,qprev)),1.2)
+                        tprev,qprev=t,q
+                if speed=="fast":
+                    self.assertLessEqual(info["peak_joint_rad_s"],1.101)
+                    self.assertGreaterEqual(min(info["stage_tempos"]),1.5)
+            self.assertAlmostEqual(duration["slow"],27.)
+            self.assertAlmostEqual(duration["normal"],18.)
+            self.assertLess(duration["fast"],14.)
+            self.assertGreater(duration["fast"],12.)
+            with self.assertRaises(ValueError):
+                plan_for_speed(original,fixture.nominal,"turbo")
+
+    def test_measured_timing_uses_simulation_time_not_wall(self):
+        from operator_core import cycle_timing, summarize_timing
+        a=cycle_timing(1000000000,21000000000,5.,45.,.08)
+        b=cycle_timing(90000000000,100000000000,500.,520.,.08)
+        self.assertAlmostEqual(a["verified_forward_mps"],.004)
+        self.assertAlmostEqual(b["verified_forward_mps"],.008)
+        summary=summarize_timing([dict(a,native_world_advance_m=.08),dict(b,native_world_advance_m=.08)])
+        self.assertEqual(summary["active_sim_s"],30.)
+        self.assertEqual(summary["active_wall_s"],60.)
+        self.assertAlmostEqual(summary["verified_avg_mps"],.16/30)
+        self.assertEqual(summarize_timing([])["verified_avg_mps"],None)
+        for values in ((1,1,1.,2.,.08),(1,2,3.,2.,.08),(1,2,1.,2.,0.)):
+            with self.assertRaises(RuntimeError):
+                cycle_timing(*values)

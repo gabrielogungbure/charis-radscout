@@ -33,14 +33,16 @@ from quasistatic_step import plan_step, mass_properties, margin
 from walk_cycle import cycle_metrics
 from pose_stream import HoldRecorder
 from walk_profile import get_profile, PROFILES
-from operator_core import WalkGate, ContactBuffer, scaled_plan, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
+from operator_core import WalkGate, ContactBuffer, SPEEDS, plan_for_speed, cycle_timing, summarize_timing, initial_contact_source, check_world_pose, world_cycle_advance, retryable_native_pose_response, scene_model_position
 
 
 class WalkMonitor(PoseSubscriber):
-    def __init__(self,gate,profile):
+    def __init__(self,gate,profile,speed_info):
         super().__init__()
         self.gate=gate
         self.profile=profile
+        self.speed_info=speed_info
+        self.timing=summarize_timing([])
         self.contacts=ContactBuffer()
         self.origin=None
         self.native_travel=None
@@ -52,6 +54,7 @@ class WalkMonitor(PoseSubscriber):
         self.telemetry=self.create_publisher(String,"/radscout/walk/telemetry",5)
         self.run_srv=self.create_service(Trigger,"/radscout/walk/run",self.on_run)
         self.stop_srv=self.create_service(Trigger,"/radscout/walk/stop",self.on_stop)
+        self.speed_services=[self.create_service(Trigger,f"/radscout/walk/speed/{name}",self.speed_callback(name)) for name in SPEEDS]
         self.sub_contacts=[]
         for leg in LEGS:
             self.sub_contacts.append(self.create_subscription(Contacts,f"/radscout/walk/contact/{leg}",
@@ -87,8 +90,18 @@ class WalkMonitor(PoseSubscriber):
         response.success,response.message=self.gate.stop()
         return response
 
+    def speed_callback(self,name):
+        def callback(request,response):
+            response.success,response.message=self.gate.select_speed(name)
+            if response.success:
+                print(f"SPEED: selected {name}.",flush=True)
+            return response
+        return callback
+
     def publish_telemetry(self):
         values=self.gate.snapshot()
+        values.update(self.timing)
+        values["speed_plan"]=self.speed_info[values["speed"]]
         values.update({"target_m":self.profile.target_m,"profile":self.profile.name,"stride_m":self.profile.stride_m,"forward_m":None,"lateral_m":None,"path":[],"native_travel_m":self.native_travel,"scene_status":self.scene_status})
         try:
             sample=self.buffer.fresh(timeout=0.,require_clock=True)
@@ -128,6 +141,7 @@ class WalkMonitor(PoseSubscriber):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--profile", choices=tuple(PROFILES), default="short")
+    p.add_argument("--speed", choices=SPEEDS, default="normal")
     p.add_argument("--auto-run",action="store_true",help="CI mode: request Run automatically")
     p.add_argument("--report-dir",type=Path)
     p.add_argument("--exit-on-complete",action="store_true",help="Exit after all selected profile cycles and final stable hold (headless regression)")
@@ -146,12 +160,17 @@ def main():
     nominal=json.loads((share/"config/nominal_pose.json").read_text())["joint_positions"]
     root=ET.fromstring(xacro.process_file(str(share/"urdf/radscout.urdf.xacro")).toxml())
     g,m=load_geometries(root),mass_properties(root)
-    stages=scaled_plan(plan_step(g,m,nominal,step_m=profile.stride_m),nominal)
-    (out/"plan.json").write_text(json.dumps([s.__dict__ for s in stages],indent=2)+"\n")
+    base_plan=plan_step(g,m,nominal,step_m=profile.stride_m)
+    speed_plans={name:plan_for_speed(base_plan,nominal,name) for name in SPEEDS}
+    speed_info={name:info for name,(_,info) in speed_plans.items()}
+    (out/"plan.json").write_text(json.dumps([s.__dict__ for s in speed_plans["normal"][0]],indent=2)+"\n")
+    (out/"speed-plans.json").write_text(json.dumps({name:{"metadata":info,"stages":[s.__dict__ for s in stages]} for name,(stages,info) in speed_plans.items()},indent=2)+"\n")
+    for name,info in speed_info.items():
+        print(f"SPEED PLAN {name}: {info['planned_cycle_s']:.2f} s/cycle; peak joint speed {info['peak_joint_rad_s']:.3f} rad/s.",flush=True)
     print(f"Profile: {profile.name}; stride={profile.stride_m*1000:.0f} mm; target={profile.target_m*100:.0f} cm; {profile.cycles} cycles.",flush=True)
-    gate=WalkGate(limit=profile.cycles)
+    gate=WalkGate(limit=profile.cycles,speed=args.speed)
     rclpy.init()
-    monitor=WalkMonitor(gate,profile)
+    monitor=WalkMonitor(gate,profile,speed_info)
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -288,7 +307,11 @@ def main():
         previous_world=world_origin
         monitor.native_travel=0.
         for cycle in range(1,profile.cycles+1):
-            print(f"Cycle {cycle}/{profile.cycles}: walking",flush=True)
+            speed=gate.snapshot()["speed"]  # selection is locked until verified STOPPED
+            stages,info=speed_plans[speed]
+            print(f"Cycle {cycle}/{profile.cycles}: walking ({speed})",flush=True)
+            wall_start=time.monotonic()
+            sim_start=guard(stream,radius=profile.radius_m).stamp_ns
             lifts=placements=0
             for stage in stages:
                 error=run_stage(node,stream,stage,body_samples,cycle,radius=profile.radius_m)
@@ -296,7 +319,7 @@ def main():
                 # Wait for a fresh positive message, not merely an old cached contact.
                 verify_contacts(support)
                 xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=profile.radius_m)
-                record={"cycle":cycle,"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,
+                record={"cycle":cycle,"speed":speed,"stage":stage.label,"xyz":xyz,"rpy":rpy,"feet":feet,"com":com,
                         "max_tracking_error_rad":error,"observed_support_contacts":support,"contact_source":contact_source}
                 records.append(record)
                 if math.dist((xyz[0]-cycle_xyz[0],xyz[1]-cycle_xyz[1]),stage.body[:2])>.065:
@@ -326,9 +349,13 @@ def main():
                 raise RuntimeError(f"Native Gazebo lateral drift exceeds limit: {world_lateral:.4f}")
             print(f"PASS: native world cycle {cycle}: advance={world_advance*1000:.1f} mm; cumulative={monitor.native_travel*1000:.1f} mm.",flush=True)
             previous_world=world_xyz
-            cycles.append({"cycle":cycle,**metrics,"lifts":lifts,"placements":placements,
+            sim_end=guard(stream,radius=profile.radius_m).stamp_ns
+            timing=cycle_timing(sim_start,sim_end,wall_start,time.monotonic(),world_advance)
+            cycles.append({"cycle":cycle,"speed":speed,"planned_cycle_s":info["planned_cycle_s"],**timing,**metrics,"lifts":lifts,"placements":placements,
                            "native_world_xyz":world_xyz,"native_world_advance_m":world_advance,
                            "native_world_cumulative_m":monitor.native_travel})
+            monitor.timing=summarize_timing(cycles)
+            print(f"SPEED METRIC: cycle {cycle} {speed}; sim={timing['active_sim_s']:.2f}s; wall={timing['active_wall_s']:.2f}s; forward={timing['verified_forward_mps']:.5f} m/s.",flush=True)
             print(f"PASS: cycle {cycle}/{profile.cycles}: advance={metrics['body_advance_m']*1000:.1f} mm; "
                   f"cumulative={(final_xyz[0]-start_xyz[0])*1000:.1f} mm.",flush=True)
             cycle_xyz,cycle_feet=final_xyz,final_feet
@@ -362,7 +389,7 @@ def main():
             state="STOPPED" if stopped else "COMPLETE"
             holds.append({"after_cycle":cycle,"state":state,"summary":hold_summary,
                           "native_world_xyz":held_world,"samples":hold_samples})
-            summary={"profile":profile.__dict__,"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
+            summary={"profile":profile.__dict__,"speed_plans":speed_info,"timing":monitor.timing,"status":"pass","state":state,"cycles_completed":len(cycles),"body_advance_m":advance,
                      "lateral_drift_m":lateral,"cycles":cycles,"stages":records,"hold":hold_summary,
                      "pose_stream":stream.diagnostics(),"contact_messages":monitor.contacts.message_counts(),
                      "contact_source":contact_source,"startup":startup,
@@ -406,7 +433,7 @@ def main():
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
         gate.set("FAILED",str(exc))
-        (out/"failure.json").write_text(json.dumps({"profile":profile.__dict__,"reason":str(exc),"cycles":cycles,"stages":records,
+        (out/"failure.json").write_text(json.dumps({"profile":profile.__dict__,"speed_plans":speed_info,"timing":monitor.timing,"reason":str(exc),"cycles":cycles,"stages":records,
             "body_pose_samples":body_samples,"hold_samples":hold_samples,"pose_stream":stream.diagnostics(),
             "contact_messages":monitor.contacts.message_counts(),"contact_source":contact_source,
             "startup":startup,"holds":holds,"world_pose_checks":world_checks},indent=2)+"\n")

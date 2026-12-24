@@ -1,12 +1,21 @@
 # Changelog
 
+## Unreleased — v0.4.7 variable-speed locomotion
+
+- Record v0.4.6 one-metre CI and owner-local acceptance.
+- Add Slow, Normal and Fast trajectory presets and interlocked ROS speed services.
+- Retiming preserves joint paths, body/foot endpoints and the hard 1.2 rad/s planned segment velocity limit.
+- Add independently verified per-cycle and cumulative forward speed, active simulated time and active wall time.
+- CI compares normal/fast one-metre trials, tests stopped-only speed switching and retains normal-stride regressions.
+- 86 offline tests passed; live variable-speed acceptance pending.
+
 ## Unreleased — v0.4.6 one-metre walking
 
 - Record v0.4.5 CI and owner-local wide-stride acceptance.
 - Add 80 mm long-stride profile, 12 cycles and 1 m ground reference; retain 30 mm and 60 mm profiles.
 - Require both pose stream and independent Gazebo world travel of at least 1.00 m on the long profile.
 - Generalise CI and operator panel to profile-specific cycle budgets and course distances, keeping all stability and contact checks.
-- Offline tests pass; live one-metre acceptance pending.
+- Offline, CI and owner-local one-metre acceptance passed (1.0284 m native CI and 1.028 m displayed locally).
 
 ## Unreleased — v0.4.5 wide-stride walking
 

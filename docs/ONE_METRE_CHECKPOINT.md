@@ -49,6 +49,16 @@ verifies a 10 s simulated stable hold before Resume. It is not an emergency
 stop. After COMPLETE restart for another fresh trial. Older profiles
 remain available via `profile:=short` or `profile:=wide`.
 
+## Recorded acceptance
+
+On 24 December 2026, the owner supplied screenshots showing COMPLETE, 12/12
+cycles, native world travel 102.8 cm, lateral drift -11.9 mm and Scene: match.
+The body-centre marker crossed the fixed 1 m course line. CI measured
+1028.4 mm native travel, 14.2 mm absolute lateral drift and a 10.00 s hold
+with 198 observations and 0.060 s maximum pose gap. All workflow steps passed,
+including Stop/Resume/Stop and both earlier profiles. The owner screenshot
+does not provide unrounded local data; raw local logs were not supplied.
+
 ## Verification
 
 - Compare native Gazebo and streamed 3D body positions at each cycle; each
@@ -62,7 +72,7 @@ remain available via `profile:=short` or `profile:=wide`.
   ten-second final hold with four floor contacts.
 - CI also tests Stop/Resume/Stop on the long profile and both earlier
   complete walking profiles. Preserve per-stage, cycle, hold, and native
-  pose logs. Offline tests: 83 passed; live v0.4.6 acceptance pending.
+  pose logs. Offline tests: 83 passed; [live v0.4.6 CI](https://github.com/gabrielogungbure/charis-radscout/actions/runs/51611647467) and owner-local validation passed.
 - Repeat the accepted one-metre experiment three times before closing the
   broader locomotion milestone, then validate speed and turning separately.
 
