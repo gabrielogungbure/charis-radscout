@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.5 — Unsupported diagonal support qualification (development)
+
+- Owner confirmed v0.5.4 adaptive walking; both previous live CI workflows passed.
+- Add separate supported-start diagonal lift experiment with small COM alignment, two opposite pairs, 25 mm planned lifts and four-foot recovery.
+- Require actual support contacts, reconstructed simultaneous clearance, sampled IMU/COM bounds, native pose and ten-second standing holds. No translating trot or dynamic stability claim.
+- Add offline regression tests, read-only support status and dedicated headless CI while preserving adaptive teleoperation. 153 offline tests passed; new live verification pending.
+
 ## v0.5.4 — Adaptive quasi-static walking (development)
 
 - Accept owner-verified v0.5.3 unsupported posture recovery and both passing prior live CI workflows.

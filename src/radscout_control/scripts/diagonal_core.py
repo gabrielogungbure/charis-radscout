@@ -1,0 +1,151 @@
+"""First free-base diagonal support experiment; not a dynamic gait or trot."""
+from dataclasses import dataclass
+import math
+
+from crawl_gait import smoothstep
+from leg_kinematics import JOINTS, LEGS
+from quasistatic_step import BODY_HEIGHT_M, add, sub, com_body, margin
+
+PAIRS=(("fl","rr"),("fr","rl"))
+LIFT_M=.025
+FOOT_RADIUS_M=.028
+HOLD_S=.60
+PLAN_LINE_LIMIT_M=.001
+MAX_BODY_SHIFT_M=.040
+MAX_JOINT_SPEED=.85
+MIN_CLEARANCE_M=.012
+MAX_LINE_ERROR_M=.020
+MAX_SUPPORT_DRIFT_M=.025
+MAX_TILT_RAD=.10
+MAX_GYRO_RAD_S=.40
+MAX_SAMPLE_GAP_S=.25
+
+
+def line_coordinates(point,a,b):
+    """Signed distance to the infinite support line and fraction along segment."""
+    if any(len(p)<2 or not all(map(math.isfinite,p)) for p in (point,a,b)):
+        raise ValueError("Invalid diagonal support geometry")
+    dx,dy=b[0]-a[0],b[1]-a[1]
+    length=math.hypot(dx,dy)
+    if length<.10:
+        raise ValueError("Degenerate diagonal support segment")
+    px,py=point[0]-a[0],point[1]-a[1]
+    return (dx*py-dy*px)/length,(px*dx+py*dy)/(length*length),(-dy/length,dx/length)
+
+
+def aligned_body(g,m,feet,support):
+    """Solve a small COM-centering translation using both support foot centres."""
+    if tuple(support) not in PAIRS:
+        raise ValueError("Expected opposite diagonal support pair")
+    body=(0.,0.,BODY_HEIGHT_M)
+    for _ in range(30):
+        q={n:v for l in LEGS for n,v in zip(g[l].names,g[l].inverse(sub(feet[l],body)))}
+        d,u,normal=line_coordinates(add(body,com_body(g,m,q)),*(feet[l] for l in support))
+        if abs(d)<1e-7:
+            if not .20<=u<=.80 or math.hypot(*body[:2])>MAX_BODY_SHIFT_M:
+                raise ValueError("COM alignment outside segment/body translation envelope")
+            return body
+        body=(body[0]-d*normal[0],body[1]-d*normal[1],BODY_HEIGHT_M)
+    raise ValueError("COM-centering iteration did not converge")
+
+
+@dataclass(frozen=True)
+class DiagonalStage:
+    label:str
+    kind:str
+    swing:tuple
+    support:tuple
+    body:tuple
+    feet:dict
+    points:tuple
+    max_line_error_m:float|None
+    min_four_foot_margin_m:float|None
+    peak_joint_rad_s:float
+
+
+def plan_diagonal(g,m,nominal):
+    """One bounded lift of each diagonal, with four-foot recovery between."""
+    centre=(0.,0.,BODY_HEIGHT_M)
+    feet0={l:add(centre,g[l].forward([nominal[n] for n in g[l].names])) for l in LEGS}
+    if any(abs(p[2]-FOOT_RADIUS_M)>.001 for p in feet0.values()):
+        raise ValueError("Nominal feet not on expected flat floor")
+    body,feet,q0=centre,feet0,tuple(nominal[n] for n in JOINTS)
+    result=[]
+    for swing in PAIRS:
+        support=tuple(l for l in LEGS if l not in swing)
+        lifted={l:(p[0],p[1],p[2]+(LIFT_M if l in swing else 0.)) for l,p in feet0.items()}
+        for kind,target,duration in (("align",feet0,2.),("lift",lifted,1.5),("lower",feet0,1.5),("centre",feet0,2.)):
+            start_body,start_feet=body,feet
+            end_body=centre if kind=="centre" else aligned_body(g,m,target,support)
+            samples=[];line_errors=[];margins=[];peak=0.
+            for i in range(1,round(duration/.05)+1):
+                u=smoothstep(i/round(duration/.05))
+                feet={l:add(start_feet[l],tuple(u*v for v in sub(target[l],start_feet[l]))) for l in LEGS}
+                body=(aligned_body(g,m,feet,support) if kind in ("lift","lower") else
+                      add(start_body,tuple(u*v for v in sub(end_body,start_body))))
+                q=tuple(v for l in LEGS for v in g[l].inverse(sub(feet[l],body)))
+                rates=[abs(a-b)/.05 for a,b in zip(q,q0)]
+                if any(r>min(MAX_JOINT_SPEED,lim) for r,lim in zip(rates,[v for l in LEGS for v in g[l].velocities])):
+                    raise ValueError("Diagonal plan exceeds joint velocity envelope")
+                peak=max(peak,max(rates))
+                com=add(body,com_body(g,m,dict(zip(JOINTS,q))))
+                if kind in ("lift","lower"):
+                    d,u_line,_=line_coordinates(com,*(feet[l] for l in support))
+                    if abs(d)>PLAN_LINE_LIMIT_M or not .20<=u_line<=.80:
+                        raise ValueError("Planned COM too far from diagonal support segment")
+                    line_errors.append(abs(d))
+                else:
+                    margins.append(margin(com,[feet[l] for l in LEGS]))
+                    if margins[-1]<.025:
+                        raise ValueError("Insufficient planned four-foot support margin")
+                samples.append((round(i*.05,6),q));q0=q
+            result.append(DiagonalStage(f"{'+'.join(swing).upper()} {kind}",kind,swing,support,body,dict(feet),
+                         tuple(samples),max(line_errors) if line_errors else None,min(margins) if margins else None,peak))
+    if math.dist(q0,tuple(nominal[n] for n in JOINTS))>1e-8:
+        raise ValueError("Diagonal plan does not return to nominal stance")
+    return result
+
+
+def lift_evidence(stage,feet,com,reference,contacts,rpy,gyro):
+    """Require measured FK clearance of BOTH feet, plus fresh support contacts."""
+    if stage.kind!="lift" or tuple(stage.swing) not in PAIRS or set(stage.support)!=set(LEGS)-set(stage.swing):
+        raise ValueError("Invalid diagonal lift stage")
+    if any(not all(map(math.isfinite,p)) for p in (*feet.values(),com,*reference.values(),rpy,gyro)):
+        raise RuntimeError("Invalid measured lift geometry")
+    if any(contacts.get(l)!="CONTACT" for l in stage.support):
+        raise RuntimeError("Missing fresh diagonal support contact")
+    if any(contacts.get(l) not in ("NO_CONTACT","STALE") for l in stage.swing):
+        raise RuntimeError("Swing foot still reports contact")
+    clearances={l:feet[l][2]-FOOT_RADIUS_M for l in stage.swing}
+    if any(not MIN_CLEARANCE_M<=v<=.045 for v in clearances.values()):
+        raise RuntimeError(f"Both lifted feet need 12–45 mm estimated clearance: {clearances}")
+    drift=max(math.dist(feet[l],reference[l]) for l in stage.support)
+    if drift>MAX_SUPPORT_DRIFT_M or any(abs(feet[l][2]-FOOT_RADIUS_M)>.012 for l in stage.support):
+        raise RuntimeError("Estimated support-foot drift/height exceeded bound")
+    d,u,_=line_coordinates(com,*(feet[l] for l in stage.support))
+    if abs(d)>MAX_LINE_ERROR_M or not .15<=u<=.85:
+        raise RuntimeError(f"Estimated COM outside diagonal alignment bound: {d:.4f} m, fraction {u:.3f}")
+    if max(map(abs,rpy[:2]))>MAX_TILT_RAD or math.hypot(*gyro)>MAX_GYRO_RAD_S:
+        raise RuntimeError("IMU tilt or angular rate exceeded diagonal hold envelope")
+    return {"clearance_m":clearances,"support_foot_drift_m":drift,"com_line_error_m":abs(d),
+            "com_segment_fraction":u,"contacts":dict(contacts)}
+
+
+class LiftWindow:
+    """Reject sparse or nonadvancing samples; hold begins at first valid evidence."""
+    def __init__(self):
+        self.rows=[]
+
+    def record(self,stamp,row):
+        if type(stamp)!=int or stamp<0 or (self.rows and not 0<stamp-self.rows[-1]["stamp_ns"]<=MAX_SAMPLE_GAP_S*1e9):
+            raise RuntimeError("Diagonal hold pose timestamps nonadvancing or too sparse")
+        self.rows.append({"stamp_ns":stamp,**row})
+        return (stamp-self.rows[0]["stamp_ns"])/1e9
+
+    def summary(self):
+        if len(self.rows)<5 or (self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9<HOLD_S:
+            raise RuntimeError("Incomplete measured diagonal hold")
+        return {"observations":len(self.rows),"hold_sim_s":(self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9,
+                "min_clearance_m":min(v for r in self.rows for v in r["clearance_m"].values()),
+                "max_com_line_error_m":max(r["com_line_error_m"] for r in self.rows),
+                "max_support_drift_m":max(r["support_foot_drift_m"] for r in self.rows)}

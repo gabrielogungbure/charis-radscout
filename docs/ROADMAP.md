@@ -28,3 +28,6 @@ Use the [verification plan](VERIFICATION.md) to record evidence and [development
 - v0.4.8.1: rearward knee configuration accepted in full CI and owner-local wide-stride trial.
 - v0.4.9: operator teleoperation and bounded ROS velocity commands with timeout and stop handling; headless CI passed. v0.4.9.1 corrects arming robustness for the owner GUI startup; offline verified, new live and local acceptance pending.
 - After v0.4.9, before sensor integration: evaluate a standard Boston Dynamics Spot simulation model (official or appropriately licensed, ROS 2 Jazzy/Gazebo Harmonic compatible). If no suitable licensed model is available, develop an original Spot-class industrial quadruped design. Retain the validated RadScout model as a reference; independently revalidate geometry, mass, IK and controllers for the replacement model. This is a planned research milestone, not a claim of Spot hardware or software compatibility.
+
+- v0.5.4: owner and live CI accepted adaptive quasi-static walking with bounded IMU feedback.
+- v0.5.5: qualify unsupported stationary diagonal pairs before attempting a translating trot. Next milestones: repeat diagonal trials, transfer between support pairs, then measured forward translation with dynamic whole-body balance.

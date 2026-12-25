@@ -36,6 +36,8 @@ STATUS_TOPIC="/radscout/balance/status"
 
 
 class BalanceMonitor(PoseSubscriber):
+    scope="posture"
+
     def __init__(self):
         super().__init__()
         self.imu=ImuBuffer()
@@ -74,7 +76,7 @@ class BalanceMonitor(PoseSubscriber):
 
     def publish(self):
         # Publish status only from verified samples; stale data is never called live.
-        data={"phase":self.phase,"command_rad":self.command,"contact_source":self.contact_source,
+        data={"scope":self.scope,"phase":self.phase,"command_rad":self.command,"contact_source":self.contact_source,
               "contact_last":self.contact_last,"sample":self.latest}
         try:
             pose=self.buffer.fresh(timeout=0.,require_clock=True)
@@ -123,8 +125,8 @@ def pause():
         pass
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
+def main(trial_fn=None,description=__doc__):
+    p=argparse.ArgumentParser(description=description)
     p.add_argument("--report-dir",type=Path)
     args=p.parse_args()
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
@@ -141,7 +143,7 @@ def main():
             fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("A balance acceptance trial is already running.")
-        return trial(args)
+        return (trial_fn or trial)(args)
 
 
 def trial(args):

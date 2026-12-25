@@ -41,7 +41,8 @@ def main():
     style.configure("Title.TLabel",font=("DejaVu Sans",18,"bold"))
     style.configure("Value.TLabel",foreground=teal,font=("DejaVu Sans",24,"bold"))
     outer=ttk.Frame(root,padding=20);outer.pack(fill="both",expand=True)
-    ttk.Label(outer,text="RadScout posture feedback",style="Title.TLabel").pack(anchor="w")
+    heading=tk.StringVar(value="RadScout posture feedback")
+    ttk.Label(outer,textvariable=heading,style="Title.TLabel").pack(anchor="w")
     state=tk.StringVar(value="Waiting for explicit balance test")
     ttk.Label(outer,textvariable=state,wraplength=610).pack(anchor="w",pady=(6,15))
     metrics=ttk.Frame(outer);metrics.pack(fill="x")
@@ -58,7 +59,8 @@ def main():
     freshness=tk.StringVar(value="No status stream")
     for v in (command,foot,freshness):
         ttk.Label(outer,textvariable=v,wraplength=610).pack(anchor="w")
-    ttk.Label(outer,text="Read-only · four-foot stationary simulation test").pack(anchor="w",pady=(8,0))
+    scope=tk.StringVar(value="Read-only · simulation test")
+    ttk.Label(outer,textvariable=scope).pack(anchor="w",pady=(8,0))
 
     def refresh():
         if not rclpy.ok():root.destroy();return
@@ -67,11 +69,16 @@ def main():
         live=data.get("live")
         fresh=bool(data) and time.monotonic()-node.received<=1.5
         state.set(data.get("phase","Waiting for explicit balance test"))
+        diagonal=data.get("scope")=="diagonal"
+        heading.set("RadScout diagonal support" if diagonal else "RadScout posture feedback")
+        root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
+        scope.set("Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
-        command.set("Commanded roll/pitch: "+ " / ".join(f"{math.degrees(a):+.2f}°" for a in data["command_rad"]) if data.get("command_rad") else "Commanded roll/pitch: —")
+        command.set("Stationary paired lift · no forward target" if diagonal else (
+            "Commanded roll/pitch: "+ " / ".join(f"{math.degrees(a):+.2f}°" for a in data["command_rad"]) if data.get("command_rad") else "Commanded roll/pitch: —"))
         evidence=data.get("contact_last")
-        foot.set(f"Last verified contacts: {len(evidence['feet'])}/4 · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
+        foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
         if not fresh or not live:
             last=data.get("sample")
             if last and last.get("imu_rpy") and last.get("xyz"):
