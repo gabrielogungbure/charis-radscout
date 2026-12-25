@@ -101,7 +101,7 @@ def ground_contacts(legs):
         raise RuntimeError(f"Missing required foot-floor contact evidence: {dict(zip(legs,ok))}")
 
 
-def run_stage(node,stream,stage,body_samples,cycle=1,radius=.23,yaw_limit=.22):
+def run_stage(node,stream,stage,body_samples,cycle=1,radius=.23,yaw_limit=.22,extra_guard=None):
     goal=FollowJointTrajectory.Goal()
     goal.trajectory.joint_names=list(JOINTS)
     for t,q in stage.points:
@@ -131,6 +131,8 @@ def run_stage(node,stream,stage,body_samples,cycle=1,radius=.23,yaw_limit=.22):
         while not result.done():
             rclpy.spin_once(node,timeout_sec=.1)
             sample=guard(stream,radius=radius,yaw_limit=yaw_limit)
+            if extra_guard is not None:
+                extra_guard(sample)
             if sample.stamp_ns>previous:
                 body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,
                                      "xyz":sample.xyz,"rpy":sample.rpy})
@@ -138,6 +140,8 @@ def run_stage(node,stream,stage,body_samples,cycle=1,radius=.23,yaw_limit=.22):
             if time.monotonic()>deadline or (errors and max(errors)>.18):
                 raise RuntimeError(f"{stage.label}: timeout or excessive feedback error")
         sample=guard(stream,radius=radius,yaw_limit=yaw_limit)
+        if extra_guard is not None:
+            extra_guard(sample)
         body_samples.append({"cycle":cycle,"stage":stage.label,"pose_stamp_ns":sample.stamp_ns,"xyz":sample.xyz,"rpy":sample.rpy})
         r=result.result()
         if r.status!=GoalStatus.STATUS_SUCCEEDED or r.result.error_code!=0:

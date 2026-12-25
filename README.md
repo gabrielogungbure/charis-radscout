@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.5.2 development — compact gait and diagonal-pair rehearsal.** The owner confirmed v0.5.1 combined directional-key operation. The [compact gait checkpoint](docs/COMPACT_GAIT.md) adds a faster, reduced-sway quasi-static mode with an 80 mm forward stride, measured cycle duration and translation speed. The verified conservative crawl is retained. A separate, permanently anchored diagonal-pair trot rehearsal does not permit unsupported trot. All 133 offline tests pass; live Gazebo and owner acceptance of v0.5.2 are pending.
+**v0.5.3 development — IMU posture-feedback qualification.** The owner confirmed v0.5.2 compact walking and fixed-base diagonal-pair rehearsal, and both v0.5.2 live CI workflows passed. This checkpoint adds a separate [four-foot balance experiment](docs/BALANCE_FEEDBACK.md), with a simulated body IMU, bounded roll/pitch feedback via inverse kinematics, contact and odometry verification, and a read-only posture monitor. Existing walking remains unchanged. All 140 offline tests pass; new live Gazebo CI and owner acceptance are pending. This is stationary posture recovery, not dynamic trot.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

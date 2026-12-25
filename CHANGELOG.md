@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.3 — IMU posture feedback (development)
+
+- Record owner acceptance of v0.5.2 compact walking (432 mm measured translation in five cycles) and supported diagonal rehearsal; both preceding live CI workflows passed.
+- Add isolated, supported-start balance world with ideal 50 Hz IMU and four physical contact streams; preserve previous worlds.
+- Use bounded body-frame posture IK and incremental measured-IMU correction, not an open-loop nominal reset.
+- Qualify recovery from commanded roll and pitch biases, verify independent pose, named contacts, estimated foot drift and COM, and ten-second level hold.
+- Add read-only monitor, explicit checker, per-run evidence, headless CI and regression tests.
+- 140 offline tests passed; Gazebo runtime validation of the new experiment pending. No unsupported trot or hardware deployment claim.
+
 ## v0.5.2 — Compact gait and fixed-base trot rehearsal (development)
 
 - Owner confirmed curved key combinations in v0.5.1.
