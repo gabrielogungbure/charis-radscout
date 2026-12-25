@@ -6,7 +6,7 @@ import test_quasistatic_step as fixtures
 from leg_kinematics import JOINTS, LEGS
 from quasistatic_step import BODY_HEIGHT_M, add, com_body
 from diagonal_core import (PAIRS, LIFT_M, PLAN_LINE_LIMIT_M, MAX_JOINT_SPEED,
-                           HOLD_S, SWING_DURATION_S, plan_diagonal, lift_evidence, LiftWindow, line_coordinates)
+                           HOLD_S, PULSE_S, SWING_DURATION_S, plan_diagonal, lift_evidence, LiftWindow, line_coordinates)
 
 
 class DiagonalTests(unittest.TestCase):
@@ -86,6 +86,17 @@ class DiagonalTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):w.record(stamp,summary)
         short=LiftWindow();short.record(0,summary);short.record(100_000_000,summary)
         with self.assertRaises(RuntimeError):short.summary()
+
+    def test_transient_window_is_not_sustained_qualification(self):
+        pulse=LiftWindow(PULSE_S);sustained=LiftWindow(HOLD_S)
+        evidence=self.measured()
+        for i in range(6):
+            stamp=i*40_000_000
+            pulse.record(stamp,evidence);sustained.record(stamp,evidence)
+        self.assertEqual(pulse.summary()["required_sim_s"],.20)
+        with self.assertRaises(RuntimeError):sustained.summary()
+        with self.assertRaises(RuntimeError):pulse.record(320_000_000,evidence)
+        with self.assertRaises(ValueError):LiftWindow(.05)
 
     def test_scope_is_separate_and_checker_uses_shared_lock(self):
         root=Path(__file__).resolve().parents[1]

@@ -8,6 +8,8 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
+**v0.5.7 development — transient diagonal transfer.** Sustained 0.60 s diagonal hold failed both v0.5.5 and v0.5.6. The new explicit transient-only qualification tests both 0.20 s transfers with original clearance, support and recovery bounds; sustained balance remains unresolved. Live verification pending.
+
 **v0.5.6 development — diagonal support timing correction.** v0.5.5 failed actual diagonal clearance in both owner and CI tests. Shorten rise/lower without weakening hold, contact or clearance criteria; live requalification required.
 
 **v0.5.5 development — unsupported diagonal support.** Owner confirmed v0.5.4 adaptive walking and both live workflows passed. The [diagonal support qualification](docs/DIAGONAL_SUPPORT.md) tests small unsupported alternating diagonal lifts, with estimated COM alignment and measured IMU/contact/clearance checks, followed by four-foot recovery. This is deliberately stationary, not a translating trot; the existing adaptive gait is unchanged. 153 offline tests pass; new live verification pending.

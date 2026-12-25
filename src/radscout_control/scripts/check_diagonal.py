@@ -20,20 +20,23 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S
 
 
 class DiagonalMonitor(BalanceMonitor):
     scope="diagonal"
 
 
-def trial(args):
-    parent=Path("log/radscout-diagonal");parent.mkdir(parents=True,exist_ok=True)
+def trial(args,transient=False):
+    hold_s=PULSE_S if transient else HOLD_S
+    scope="unsupported stationary transient diagonal transfer" if transient else "unsupported stationary sustained diagonal lift"
+    parent=Path("log/radscout-diagonal-pulse" if transient else "log/radscout-diagonal");parent.mkdir(parents=True,exist_ok=True)
     out=args.report_dir or Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
     if any((out/p).exists() for p in ("summary.json","failure.json","arming.jsonl","stages.jsonl","lifts.jsonl","plan.json")):
         raise SystemExit("Refusing to overwrite prior diagonal support evidence")
     print(f"Diagonal evidence directory: {out.resolve()}",flush=True)
+    print(f"Qualification: {scope}; measured clearance duration {hold_s:.2f} simulated s.",flush=True)
     def log(name,data):
         with (out/name).open("a") as f:
             f.write(json.dumps(data,allow_nan=False)+"\n")
@@ -109,7 +112,7 @@ def trial(args):
         def paired_hold(stage):
             monitor.phase="HOLD — "+" + ".join(l.upper() for l in stage.swing)+" lifted"
             contacts(stage.support)
-            window=LiftWindow()
+            window=LiftWindow(hold_s)
             previous=-1
             joint_previous=-1
             deadline=time.monotonic()+15.
@@ -142,7 +145,7 @@ def trial(args):
                 log("lifts.jsonl",window.rows[-1])
                 monitor.contact_last={"feet":list(stage.support),"sim_stamp_ns":pose.stamp_ns}
                 previous=pose.stamp_ns;joint_previous=joint_stamp
-                if elapsed>=HOLD_S and len(window.rows)>=5:
+                if elapsed>=hold_s and len(window.rows)>=5:
                     break
                 time.sleep(.035)
             result={"lifted":stage.swing,"supported":stage.support,**window.summary()}
@@ -175,16 +178,18 @@ def trial(args):
                                  extra_guard=lambda pose:check_pose(pose,LEGS))
         if math.dist(finish[0],reference[0])>.025 or abs(finish[1]-reference[1])>.035:
             raise RuntimeError("Final native body drift outside stationary trial limit")
-        summary={"status":"pass","scope":"unsupported stationary diagonal lift qualification; not dynamic trot",
+        summary={"status":"pass","scope":scope+"; not dynamic trot","required_hold_sim_s":hold_s,
                  "diagonal_lifts":results,"initial_hold":initial_hold,"final_hold":held,
                  "native_body_drift_m":math.dist(finish[0],reference[0]),
                  "native_heading_change_rad":finish[1]-reference[1],
                  "max_sampled_tilt_rad":max(abs(v) for r in all_stage_rows for s in r["imu_samples"] for v in s["imu_rpy"][:2]),
                  "pose_stream":stream.diagnostics(),"contact_source":"ros_stream"}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-        monitor.phase="COMPLETE — both diagonals and 10 s standing hold verified"
+        monitor.phase=("COMPLETE — transient diagonal pairs and stable stand" if transient else
+                       "COMPLETE — both sustained diagonals and 10 s standing hold verified")
         monitor.publish()
-        print("PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
+        print("PASS: RadScout transient diagonal-pair transfer qualification (stationary)." if transient else
+              "PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
         time.sleep(.6)
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:

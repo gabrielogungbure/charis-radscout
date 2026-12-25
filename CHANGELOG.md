@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.7 — Separate transient diagonal transfer qualification
+
+- v0.5.6 still failed the 0.60 s sustained hold in live CI (10.4 mm clearance on rear-right). Retain that checker and failure as an unresolved target.
+- Add a separate transient transfer checker: both diagonal pairs must demonstrate ≥0.20 simulated s of simultaneous measured clearance, ≥5 observations, ≤0.10 s sampling gap, original 12–45 mm clearance and all existing contact, tilt, COM and recovery limits. No claim of sustained balance, continuous trot or translation.
+- Add dedicated CI and duration-specific regression tests. Live acceptance pending.
+
 ## v0.5.6 — Diagonal support timing correction (development)
 
 - v0.5.5 failed owner and CI clearance gates (8.7 and 11.1 mm for the lower lifted foot); IMU trace shows growing angular velocity around the diagonal.

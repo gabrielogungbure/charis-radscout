@@ -10,6 +10,7 @@ PAIRS=(("fl","rr"),("fr","rl"))
 LIFT_M=.025
 FOOT_RADIUS_M=.028
 HOLD_S=.60
+PULSE_S=.20  # distinct transient qualification, not the sustained hold
 SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original limits retained
 PLAN_LINE_LIMIT_M=.001
 MAX_BODY_SHIFT_M=.040
@@ -134,19 +135,23 @@ def lift_evidence(stage,feet,com,reference,contacts,rpy,gyro):
 
 class LiftWindow:
     """Reject sparse or nonadvancing samples; hold begins at first valid evidence."""
-    def __init__(self):
+    def __init__(self,hold_s=HOLD_S):
+        if hold_s not in (HOLD_S,PULSE_S):
+            raise ValueError("Unknown diagonal qualification duration")
+        self.hold_s=hold_s
+        self.max_gap_s=.10 if hold_s==PULSE_S else MAX_SAMPLE_GAP_S
         self.rows=[]
 
     def record(self,stamp,row):
-        if type(stamp)!=int or stamp<0 or (self.rows and not 0<stamp-self.rows[-1]["stamp_ns"]<=MAX_SAMPLE_GAP_S*1e9):
+        if type(stamp)!=int or stamp<0 or (self.rows and not 0<stamp-self.rows[-1]["stamp_ns"]<=self.max_gap_s*1e9):
             raise RuntimeError("Diagonal hold pose timestamps nonadvancing or too sparse")
         self.rows.append({"stamp_ns":stamp,**row})
         return (stamp-self.rows[0]["stamp_ns"])/1e9
 
     def summary(self):
-        if len(self.rows)<5 or (self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9<HOLD_S:
+        if len(self.rows)<5 or (self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9<self.hold_s:
             raise RuntimeError("Incomplete measured diagonal hold")
-        return {"observations":len(self.rows),"hold_sim_s":(self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9,
+        return {"required_sim_s":self.hold_s,"observations":len(self.rows),"hold_sim_s":(self.rows[-1]["stamp_ns"]-self.rows[0]["stamp_ns"])/1e9,
                 "min_clearance_m":min(v for r in self.rows for v in r["clearance_m"].values()),
                 "max_com_line_error_m":max(r["com_line_error_m"] for r in self.rows),
                 "max_support_drift_m":max(r["support_foot_drift_m"] for r in self.rows)}
