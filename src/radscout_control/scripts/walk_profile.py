@@ -25,7 +25,11 @@ class WalkProfile:
 
     @property
     def direction(self):
-        return -1 if self.motion in ("reverse","right") else 1
+        return -1 if self.motion in ("reverse","right","reverse_left","reverse_right") else 1
+
+    @property
+    def curving(self):
+        return self.stride_m > 0. and self.turn_rad != 0.
 
     @property
     def yaw_limit(self):
@@ -52,3 +56,16 @@ def get_profile(name):
         return PROFILES[name]
     except KeyError as exc:
         raise ValueError(f"Unknown walking profile: {name}") from exc
+
+
+# Only the open-arena teleoperator accepts arcs. Distance-course tools keep
+# their established straight/reverse/in-place profiles and acceptance rules.
+ARC_PROFILES = {
+    motion: WalkProfile(motion, .045, 0., 1, .30, .025, .075, 0., 0., .014, .012,
+                        motion, math.radians(7 if motion.endswith("_left") else -7))
+    for motion in ("forward_left", "forward_right", "reverse_left", "reverse_right")
+}
+
+
+def get_teleop_profile(name):
+    return ARC_PROFILES[name] if name in ARC_PROFILES else get_profile(name)

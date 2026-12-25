@@ -102,17 +102,27 @@ class Stage:
     yaw_rad: float = 0.
 
 
+def arc_endpoint(step_m, turn_rad):
+    """Body displacement for a signed arc length and signed yaw in start frame."""
+    if turn_rad == 0.:
+        return step_m, 0.
+    return (step_m * math.sin(turn_rad) / turn_rad,
+            step_m * (1. - math.cos(turn_rad)) / turn_rad)
+
+
 def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.):
     """World coordinates relative to the nominal standing start, no external support."""
     if not all(map(math.isfinite,(step_m,turn_rad))) or not (
             (turn_rad==0. and .030<=abs(step_m)<=.080)
-            or (step_m==0. and math.radians(5)<=abs(turn_rad)<=math.radians(10))):
-        raise ValueError("Bounded gait requires 30–80 mm signed translation or 5–10 degree in-place rotation")
+            or (step_m==0. and math.radians(5)<=abs(turn_rad)<=math.radians(10))
+            or (.035<=abs(step_m)<=.050 and math.radians(5)<=abs(turn_rad)<=math.radians(8))):
+        raise ValueError("Bounded gait requires 30–80 mm straight, 5–10 degree in-place turn, or 35–50 mm and 5–8 degree arc")
     yaw=0.
     body=(0.,0.,BODY_HEIGHT_M)
     feet={l:add(body,g.forward([nominal[n] for n in g.names])) for l,g in geometries.items()}
-    final_feet={l:(world_point(p,(0.,0.,0.),(0.,0.,turn_rad)) if turn_rad
-                  else add(p,(step_m,0.,0.))) for l,p in feet.items()}
+    curving = step_m != 0. and turn_rad != 0.
+    dx,dy=arc_endpoint(step_m,turn_rad)
+    final_feet={l:world_point(p,(dx,dy,0.),(0.,0.,turn_rad)) for l,p in feet.items()}
     q0=tuple(nominal[n] for n in JOINTS)
     stages=[]
     def stage(label,swing,kind,body_next,feet_next,duration,yaw_next=0.):
@@ -142,19 +152,23 @@ def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.):
             points.append((round(i*.05,6),q))
         stages.append(Stage(label,swing,kind,body_next,dict(feet_next),tuple(points),min(margins) if margins else None,yaw_next))
         body,feet,q0,yaw=body_next,dict(feet_next),tuple(points[-1][1]),yaw_next
-    for l in ORDER:
+    for index,l in enumerate(ORDER):
         supporters=[feet[k] for k in LEGS if k!=l]
         centre=(sum(p[0] for p in supporters)/3,sum(p[1] for p in supporters)/3,BODY_HEIGHT_M)
-        stage(f"{l}: transfer weight",l,"shift",centre,feet,3.0)
+        # For an arc, distribute yaw across weight transfers while all four
+        # feet are on the ground, and finish the remaining rotation at centre.
+        # Straight and in-place plans retain their original motion exactly.
+        stage_yaw=turn_rad*(index+1)/5. if curving else 0.
+        stage(f"{l}: transfer weight",l,"shift",centre,feet,3.0,yaw_next=stage_yaw)
         target=dict(feet)
         x,y,z=target[l]
         fx,fy,fz=final_feet[l]
         target[l]=((x+fx)/2,(y+fy)/2,z+LIFT_M) if turn_rad else (x+step_m/2,y,z+LIFT_M)
-        stage(f"{l}: lift",l,"lift",centre,target,1.5)
+        stage(f"{l}: lift",l,"lift",centre,target,1.5,yaw_next=stage_yaw)
         target=dict(feet)
         target[l]=(fx,fy,fz) if turn_rad else (x+step_m,y,z)
-        stage(f"{l}: place",l,"place",centre,target,1.5)
-    stage("advance body to centre" if not turn_rad else "rotate body to new heading","", "finish",(step_m,0.,BODY_HEIGHT_M),feet,3.,yaw_next=turn_rad)
+        stage(f"{l}: place",l,"place",centre,target,1.5,yaw_next=stage_yaw)
+    stage("complete curved body motion" if curving else ("advance body to centre" if not turn_rad else "rotate body to new heading"),"", "finish",(dx,dy,BODY_HEIGHT_M),feet,3.,yaw_next=turn_rad)
     return stages
 
 def read_pose_retry(query, parse):

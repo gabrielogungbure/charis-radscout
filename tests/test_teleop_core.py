@@ -5,10 +5,10 @@ from test_crawl_kinematics import model
 import test_quasistatic_step
 from leg_kinematics import JOINTS, LEGS
 from teleop_core import (DriveGate, Command, decode, encode, local_point, native_metrics,
-                         linear_metrics, can_start_cycle, MOTION_PROFILES, KEYS, held_direction)
+                         linear_metrics, curved_metrics, can_start_cycle, MOTION_PROFILES, KEYS, held_direction)
 from operator_core import SPEEDS, plan_for_speed
-from quasistatic_step import plan_step
-from walk_profile import get_profile
+from quasistatic_step import plan_step, arc_endpoint, world_point
+from walk_profile import get_profile, get_teleop_profile, ARC_PROFILES
 
 class TeleopTests(unittest.TestCase):
     def setUp(self):
@@ -53,18 +53,71 @@ class TeleopTests(unittest.TestCase):
 
     def test_keyboard_conflicts_and_blocked_keys(self):
         pressed = {"up": KEYS["up"], "a": KEYS["a"]}
-        self.assertIsNone(held_direction(pressed, set()))
+        self.assertEqual(held_direction(pressed, set()), "forward_left")
         self.assertEqual(held_direction(pressed, {"a"}), "forward")
         self.assertIsNone(held_direction(pressed, set(pressed)))
-        self.assertIsNone(held_direction({"up": KEYS["up"]}, set(), "right"))
+        self.assertEqual(held_direction({"up": KEYS["up"]}, set(), "right"), "forward_right")
         self.assertEqual(held_direction({"up": KEYS["up"]}, set(), "forward"), "forward")
+
+    def test_four_chords_and_opposing_directions(self):
+        for keys,motion in (("wa","forward_left"),("wd","forward_right"),
+                            ("sa","reverse_left"),("sd","reverse_right")):
+            self.assertEqual(held_direction({k:KEYS[k] for k in keys},set()),motion)
+        for keys in (("up","left","down"),("w","a","right"),("w","s"),("a","d")):
+            self.assertIsNone(held_direction({k:KEYS[k] for k in keys},set()))
+        pressed={"up":KEYS["up"],"left":KEYS["left"]}
+        self.assertEqual(held_direction(pressed,set()),"forward_left")
+        pressed.pop("left")
+        self.assertEqual(held_direction(pressed,set()),"forward")
+        pressed.pop("up")
+        self.assertIsNone(held_direction(pressed,set()))
+
+    def test_chord_transition_only_at_verified_boundary(self):
+        self.begin()
+        self.cmd("forward_left")
+        self.assertEqual(self.g.snapshot()["active"],"forward")
+        self.assertEqual(self.g.snapshot()["requested"],"forward_left")
+        self.g.finish_cycle()
+        self.assertEqual(self.g.next_cycle(),Command("forward_left","normal"))
+        self.cmd("forward")
+        self.g.finish_cycle()
+        self.assertEqual(self.g.next_cycle(),Command("forward","normal"))
+        self.neutral();self.held()
+        self.assertFalse(self.cmd("forward_right"))
+        self.neutral();self.cmd("forward_right")
+        self.assertEqual(self.g.next_cycle(),Command("forward_right","normal"))
+
+    def test_turn_to_arc_and_stop_discards_chord(self):
+        self.ready();self.neutral();self.cmd("left")
+        self.assertEqual(self.g.next_cycle(),Command("left","normal"))
+        self.cmd("reverse_left")
+        self.g.finish_cycle()
+        self.assertEqual(self.g.next_cycle(),Command("reverse_left","normal"))
+        self.cmd("reverse")
+        self.g.stop()
+        self.assertIsNone(self.g.snapshot()["requested"])
+        self.held()
+        self.assertFalse(self.cmd("reverse"))
+
+    def test_arc_axis_reversal_and_timeout_latch(self):
+        self.begin();self.cmd("forward_left")
+        self.g.finish_cycle();self.g.next_cycle()
+        self.cmd("forward_right")
+        self.assertEqual(self.g.snapshot()["state"],"STOP_PENDING")
+        self.held()
+        self.neutral();self.cmd("reverse_left")
+        self.g.next_cycle()
+        self.now=1.01;self.cmd("reverse")
+        self.assertEqual(self.g.snapshot()["stop_reason"],"Command timeout")
+        self.assertIsNone(self.g.snapshot()["requested"])
+        self.held()
 
     def test_decode_roundtrip_and_bounds(self):
         for direction in MOTION_PROFILES:
             for speed in SPEEDS:
                 self.assertEqual(decode(encode(direction,speed)),Command(direction,speed))
         self.assertIsNone(decode((0.,)*6))
-        for values in ((.01,0,0,0,0,0),(.002,0,0,0,0,.004),
+        for values in ((.01,0,0,0,0,0),(.002,0,0,0,0,.010),
                        (0,.1,0,0,0,0),(0,0,0,0,0,float("nan")),
                        (0,0,0,0,0,.02),(0,0,0,0,1,0)):
             with self.assertRaises(ValueError):
@@ -134,10 +187,34 @@ class TeleopTests(unittest.TestCase):
         self.assertAlmostEqual(linear_metrics(p,begin,end,q)["body_advance_m"],.064)
         with self.assertRaises(RuntimeError):
             linear_metrics(p,begin,((1.064,0,.36),(0,0,yaw),endfeet,None,q),q)
+    def test_arc_motion_and_feet_at_arbitrary_heading(self):
+        t=test_quasistatic_step.StepTests();t.setUp()
+        for motion,p in ARC_PROFILES.items():
+            stages=plan_step(t.g,t.m,t.nominal,p.direction*p.stride_m,p.turn_rad)
+            x,y=arc_endpoint(p.direction*p.stride_m,p.turn_rad)
+            for yaw in (0.,math.pi/2,math.pi-.04,-math.pi+.04):
+                origin=(.2,-.1,.359375)
+                finish=world_point((x,y,0.),origin,(0.,0.,yaw))
+                heading=math.atan2(math.sin(yaw+p.turn_rad),math.cos(yaw+p.turn_rad))
+                m=native_metrics(p,(origin,yaw),(finish,heading))
+                self.assertAlmostEqual(m["native_advance_m"],abs(x))
+                self.assertAlmostEqual(m["native_turn_deg"],math.degrees(p.turn_rad))
+                feet={leg:world_point(t.g[leg].forward([t.nominal[n] for n in t.g[leg].names]),origin,(0.,0.,yaw)) for leg in LEGS}
+                endfeet={leg:world_point(t.g[leg].forward([t.nominal[n] for n in t.g[leg].names]),finish,(0.,0.,heading)) for leg in LEGS}
+                begin=(origin,(0.,0.,yaw),feet,None,t.nominal)
+                end=(finish,(0.,0.,heading),endfeet,None,t.nominal)
+                self.assertAlmostEqual(curved_metrics(p,begin,end,t.nominal)["body_turn_rad"],p.turn_rad)
+                for wrong in ((origin,heading),(finish,yaw),(finish,yaw-p.turn_rad)):
+                    with self.assertRaises(RuntimeError):
+                        native_metrics(p,(origin,yaw),wrong)
+                stuck=dict(endfeet);stuck["fl"]=feet["fl"]
+                with self.assertRaises(RuntimeError):
+                    curved_metrics(p,begin,(finish,(0.,0.,heading),stuck,None,t.nominal),t.nominal)
+
     def test_all_discrete_plans_preserve_bounds(self):
         t=test_quasistatic_step.StepTests();t.setUp()
         for direction,name in MOTION_PROFILES.items():
-            p=get_profile(name)
+            p=get_teleop_profile(name)
             base=plan_step(t.g,t.m,t.nominal,step_m=p.direction*p.stride_m,turn_rad=p.turn_rad)
             for speed in SPEEDS:
                 stages,info=plan_for_speed(base,t.nominal,speed)

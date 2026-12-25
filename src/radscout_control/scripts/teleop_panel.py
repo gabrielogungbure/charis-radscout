@@ -63,7 +63,7 @@ def main():
         ttk.Label(frame,textvariable=var,style="Metric.TLabel").pack(anchor="w")
     body=ttk.Frame(outer);body.pack(fill="both",expand=True,pady=10)
     drive=ttk.Frame(body);drive.pack(side="left",fill="y",padx=(0,12))
-    ttk.Label(drive,text="Drive controls").pack(anchor="w")
+    ttk.Label(drive,text="Drive controls · speed").pack(anchor="w")
     speed=tk.IntVar(value=1)
     slider=tk.Scale(drive,from_=0,to=2,resolution=1,orient="horizontal",variable=speed,showvalue=False,
         length=216,sliderlength=26,width=11,highlightthickness=0,bg=bg,fg="#dce4e8",troughcolor="#43545e",
@@ -114,7 +114,7 @@ def main():
         b.bind("<Leave>",lambda e:pointer_up(e) if pointer[0] else None)
         active_buttons.append(b)
     ttk.Button(drive,text="STOP  •  SPACE",command=stop).pack(fill="x",pady=(8,4))
-    ttk.Label(drive,text="Hold WASD or arrow keys.\nRelease to stop at cycle end.\nChange speed when standing.",
+    ttk.Label(drive,text="Hold WASD or arrow keys.\nCombine forward/reverse + turn for curves.\nRelease all to stop at cycle end.",
               wraplength=218,justify="left").pack(anchor="w",pady=5)
     path=tk.Canvas(body,bg=surface,highlightthickness=1,highlightbackground="#43545e",width=370,height=340)
     path.pack(side="right",fill="both",expand=True)
@@ -183,7 +183,14 @@ def main():
         motion_allowed=status in ("READY","STOPPED","RUNNING")
         allowed[0]=motion_allowed
         if not motion_allowed:clear()
-        state.set(f"{status} — {d.get('detail','waiting for telemetry')}" if fresh else "DISCONNECTED — no motion command")
+        detail=d.get("detail","waiting for telemetry")
+        if status=="RUNNING" and d.get("active"):
+            active=d["active"].replace("_"," ")
+            requested=d.get("requested")
+            detail=f"{active.capitalize()} · {d.get('speed','')} speed"
+            if requested and requested!=d["active"]:
+                detail+=f" · Next: {requested.replace('_',' ')}"
+        state.set(f"{status} — {detail}" if fresh else "DISCONNECTED — no motion command")
         if pending[0] is not None and pending[0].done():pending[0]=None
         enable.configure(state="normal" if fresh and status=="SUPPORTED" and pending[0] is None else "disabled")
         slider.configure(state="normal" if status in ("READY","STOPPED","SUPPORTED") else "disabled")

@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL timeout --foreground 900s ros2 launch radscout_control teleop.launch.py gui:=false panel:=false report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
+setsid stdbuf -oL -eL timeout --foreground 1250s ros2 launch radscout_control teleop.launch.py gui:=false panel:=false report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
-timeout 850s python3 scripts/drive_teleop_test.py "$OUT" | tee "$OUT/driver.log"
+timeout 1200s python3 scripts/drive_teleop_test.py "$OUT" | tee "$OUT/driver.log"
 test ! -e "$OUT/failure.json"

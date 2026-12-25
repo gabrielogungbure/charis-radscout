@@ -82,11 +82,24 @@ def main():
         d.neutral();d.drive("forward","fast");d.stopped(4)
         d.neutral();d.drive("reverse");d.stopped(5)
         d.neutral();d.drive("right");d.stopped(6)
+        # A continuous chord runs two measured arc cycles, then dropping just
+        # the yaw axis transitions to straight walking at the next boundary.
+        d.neutral();d.drive("forward_left")
+        d.await_state(lambda s:s.get("state")=="RUNNING" and s.get("cycles")==7 and
+                      s.get("executing_cycle")==8 and s.get("active")=="forward_left",
+                      motion="forward_left")
+        d.await_state(lambda s:s.get("state")=="RUNNING" and s.get("cycles")==8 and
+                      s.get("executing_cycle")==9 and s.get("active")=="forward",
+                      motion="forward")
+        d.stopped(9)
+        for n,motion in ((10,"forward_right"),(11,"reverse_left"),(12,"reverse_right")):
+            d.neutral();d.drive(motion);d.stopped(n)
         # Verify persisted native world measurements, including a forward cycle
         # after a nonzero heading, instead of accepting telemetry alone.
         rows=[json.loads(x) for x in (out/"cycles.jsonl").read_text().splitlines()]
         events=[json.loads(x) for x in (out/"events.jsonl").read_text().splitlines()]
-        assert [r["command"] for r in rows]==["forward","forward","left","forward","reverse","right"]
+        assert [r["command"] for r in rows]==["forward","forward","left","forward","reverse","right",
+              "forward_left","forward_left","forward","forward_right","reverse_left","reverse_right"]
         assert rows[3]["speed"]=="fast"
         assert all(r["lifts"]==r["placements"]==4 and len(r["stages"])==13 for r in rows)
         assert rows[2]["native_turn_deg"]>=5 and rows[5]["native_turn_deg"]<=-5
@@ -94,9 +107,20 @@ def main():
         assert abs(yaw)>=math.radians(5) and dx*math.cos(yaw)+dy*math.sin(yaw)>=.045
         assert abs(a["native_advance_m"]-(dx*math.cos(yaw)+dy*math.sin(yaw)))<1e-6
         assert rows[4]["native_advance_m"]>=.040
-        assert [e["cycles"] for e in events if e["event"]=="stopped"]==[2,3,4,5,6]
+        for row in (rows[6],rows[7],*rows[9:12]):
+            motion=row["command"]
+            turn_sign=1 if motion.endswith("_left") else -1
+            linear_sign=-1 if motion.startswith("reverse") else 1
+            yaw=row["start_yaw_rad"]
+            dx=row["finish_xyz"][0]-row["start_xyz"][0]
+            dy=row["finish_xyz"][1]-row["start_xyz"][1]
+            assert linear_sign*(math.cos(yaw)*dx+math.sin(yaw)*dy)>=.025
+            assert turn_sign*row["native_turn_deg"]>=3.
+            assert row["native_arc_target_error_m"]<=.025
+        assert [e["cycles"] for e in events if e["event"]=="stopped"]==[2,3,4,5,6,9,10,11,12]
         assert all(e["hold"]["duration_s"]>=10. for e in events)
         print("PASS: all directions, relative advance after turning, stable holds, neutral re-arm and speed selection.",flush=True)
+        print("PASS: all four curved commands translate and turn; continuous left arc and chord release into straight gait verified.",flush=True)
     finally:
         d.send();d.destroy_node()
         if rclpy.ok():rclpy.shutdown()

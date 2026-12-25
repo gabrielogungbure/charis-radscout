@@ -4,8 +4,10 @@ import math
 import threading
 import time
 from operator_core import SPEEDS
-from walk_cycle import angle_delta, cycle_metrics, rotation_advance
-from walk_profile import get_profile
+from walk_cycle import angle_delta, cycle_metrics, rotation_advance, placement_projection
+from quasistatic_step import arc_endpoint, world_point
+from leg_kinematics import JOINTS, LEGS
+from walk_profile import ARC_PROFILES
 
 TIMEOUT_S = 1.0
 ARENA_RADIUS_M = 2.0
@@ -13,7 +15,12 @@ START_RADIUS_M = 1.70  # reserve for the full body sway and a further cycle
 LINEAR_REQUESTS = (.002, .0035, .005)
 ANGULAR_REQUESTS = (.004, .007, .010)
 DEAD_BAND = .0001
-MOTION_PROFILES = {"forward":"wide", "reverse":"reverse", "left":"left", "right":"right"}
+MOTION_PROFILES = {"forward":"wide", "reverse":"reverse", "left":"left", "right":"right",
+                   **{key:key for key in ARC_PROFILES}}
+AXES = {"forward":(1,0), "reverse":(-1,0), "left":(0,1), "right":(0,-1),
+        "forward_left":(1,1), "forward_right":(1,-1),
+        "reverse_left":(-1,1), "reverse_right":(-1,-1)}
+DIRECTIONS = {v:k for k,v in AXES.items()}
 
 # Tk keysym values are normalised to lower case by the panel. Keep aliases
 # separate in the held-key map so releasing one does not release the other.
@@ -26,11 +33,17 @@ KEYS = {
 
 
 def held_direction(pressed, blocked, pointer=None):
-    """One distinct direction only; conflicting requests produce neutral."""
+    """One longitudinal and one yaw request may form an arc; opposites stop."""
     directions = {motion for key, motion in pressed.items() if key not in blocked}
     if pointer:
         directions.add(pointer)
-    return next(iter(directions)) if len(directions) == 1 else None
+    if not directions <= {"forward","reverse","left","right"}:
+        return None
+    if {"forward","reverse"} <= directions or {"left","right"} <= directions:
+        return None
+    axes=(int("forward" in directions)-int("reverse" in directions),
+          int("left" in directions)-int("right" in directions))
+    return DIRECTIONS.get(axes)
 
 
 @dataclass(frozen=True)
@@ -39,7 +52,7 @@ class Command:
     speed: str
 
 def decode(values):
-    """Twist components (linear xyz, angular xyz); reject combined/unsupported motion."""
+    """Bounded body-frame Twist; combined axes must agree on a speed preset."""
     if len(values)!=6 or not all(map(math.isfinite,values)):
         raise ValueError("Nonfinite or incomplete Twist")
     x,y,z,rx,ry,w=values
@@ -47,28 +60,48 @@ def decode(values):
         raise ValueError("Only body linear.x and angular.z are supported")
     if abs(x)>LINEAR_REQUESTS[-1]+1e-9 or abs(w)>ANGULAR_REQUESTS[-1]+1e-9:
         raise ValueError("Command exceeds research speed bound")
-    if abs(x)>DEAD_BAND and abs(w)>DEAD_BAND:
-        raise ValueError("Combined translation/rotation unsupported")
-    if abs(x)<=DEAD_BAND and abs(w)<=DEAD_BAND:
+    active_x=abs(x)>DEAD_BAND
+    active_w=abs(w)>DEAD_BAND
+    if not active_x and not active_w:
         return None
-    levels=LINEAR_REQUESTS if abs(x)>DEAD_BAND else ANGULAR_REQUESTS
-    value=x if abs(x)>DEAD_BAND else w
-    direction=("forward" if x>0 else "reverse") if abs(x)>DEAD_BAND else ("left" if w>0 else "right")
-    speed=SPEEDS[min(range(len(levels)),key=lambda i:abs(levels[i]-abs(value)))]
-    return Command(direction,speed)
+    linear_index=min(range(len(SPEEDS)),key=lambda i:abs(LINEAR_REQUESTS[i]-abs(x))) if active_x else None
+    angular_index=min(range(len(SPEEDS)),key=lambda i:abs(ANGULAR_REQUESTS[i]-abs(w))) if active_w else None
+    if active_x and active_w and linear_index!=angular_index:
+        raise ValueError("Combined command must select the same speed preset on both axes")
+    axes=((1 if x>0 else -1) if active_x else 0,(1 if w>0 else -1) if active_w else 0)
+    return Command(DIRECTIONS[axes],SPEEDS[linear_index if active_x else angular_index])
+
 
 def encode(direction,speed):
     if direction is None:
         return (0.,)*6
     i=SPEEDS.index(speed)
-    return ({"forward":LINEAR_REQUESTS[i],"reverse":-LINEAR_REQUESTS[i]}.get(direction,0.),0.,0.,0.,0.,
-            {"left":ANGULAR_REQUESTS[i],"right":-ANGULAR_REQUESTS[i]}.get(direction,0.))
+    x,w=AXES[direction]
+    return (x*LINEAR_REQUESTS[i],0.,0.,0.,0.,w*ANGULAR_REQUESTS[i])
+
+
+def compatible_transition(active, command):
+    """Only add/remove one axis of a same-speed chord, with no sign reversal.
+
+    The new request is applied after the current complete, verified cycle.
+    A zero command or unrelated change still requires a verified stop/re-arm.
+    """
+    if active is None or command is None or active.speed!=command.speed:
+        return False
+    a,b=AXES[active.direction],AXES[command.direction]
+    if a==b:
+        return True
+    return (sum(x!=y for x,y in zip(a,b))==1 and
+            any(x==y!=0 for x,y in zip(a,b)) and
+            all(x*y>=0 for x,y in zip(a,b)))
+
 
 class DriveGate:
     """Thread-safe lease, sticky stop, neutral re-arm and cycle-boundary admission.
 
-    On command loss/zero/change, complete at most the current cycle. Never
-    execute queued commands after a verified stop; require a new neutral
+    On command loss/zero/incompatible change, complete at most the current
+    cycle. Compatible chord updates are applied only at the next verified
+    cycle boundary. Never execute queued commands after a stop; require a new neutral
     receipt followed by a fresh nonzero command.
     """
     def __init__(self, clock=time.monotonic):
@@ -114,6 +147,7 @@ class DriveGate:
             self.state="STOP_PENDING"
             self.stop_reason=reason
             self.detail=f"{reason}; completing current cycle"
+            self.desired=None
         if self.state in ("READY","STOPPED"):
             self.desired=None
             self.neutral=False
@@ -149,9 +183,10 @@ class DriveGate:
             elif self.state=="RUNNING":
                 if command is None:
                     self._stop("Neutral command")
-                elif command!=self.active:
+                elif not compatible_transition(self.active,command):
                     self._stop("Direction or speed changed")
                 else:
+                    self.desired=command
                     self.last=now
             return True
 
@@ -166,9 +201,10 @@ class DriveGate:
         with self.lock:
             self.tick()
             if self.state=="RUNNING":
-                if can_start:
+                if can_start and self.desired is not None:
+                    self.active=self.desired
                     return self.active
-                self._stop("Arena boundary")
+                self._stop("Arena boundary" if not can_start else "No current command")
             if self.state=="STOP_PENDING":
                 self.state="HOLDING"
                 self.detail=f"{self.stop_reason}; verifying standing"
@@ -213,7 +249,8 @@ class DriveGate:
         with self.lock:
             return {"state":self.state,"detail":self.detail,"cycles":self.completed,
                     "neutral":self.neutral,"active":self.active.direction if self.active else None,
-                    "speed":self.active.speed if self.active else None,"stop_reason":self.stop_reason}
+                    "speed":self.active.speed if self.active else None,"stop_reason":self.stop_reason,
+                    "requested":self.desired.direction if self.desired else None}
 
 def local_point(p,origin,yaw):
     x,y=p[0]-origin[0],p[1]-origin[1]
@@ -229,9 +266,52 @@ def linear_metrics(profile,begin,end,nominal):
                          {l:project(p) for l,p in endfeet.items()},joints,nominal,
                          profile.min_cycle_m,profile.max_cycle_m,profile.min_foot_m,profile.direction)
 
+def arc_motion_metrics(profile,start,finish):
+    xyz,yaw=start
+    endpoint,heading=finish
+    if not all(map(math.isfinite,(*xyz,*endpoint,yaw,heading))):
+        raise RuntimeError("Nonfinite arc pose")
+    x,y,_=local_point(endpoint,xyz,yaw)
+    measured_turn=angle_delta(heading,yaw)
+    target=arc_endpoint(profile.direction*profile.stride_m,profile.turn_rad)
+    advance=profile.direction*x
+    error=math.dist((x,y),target)
+    signed_turn=math.copysign(1.,profile.turn_rad)*measured_turn
+    if (not profile.min_cycle_m<=advance<=profile.max_cycle_m or error>.025 or
+            signed_turn<math.radians(3) or abs(angle_delta(measured_turn,profile.turn_rad))>math.radians(4)):
+        raise RuntimeError(f"Arc outside cycle bounds: advance={advance:.4f}, lateral={y:.4f}, "
+                           f"turn={math.degrees(measured_turn):.2f} deg, target error={error:.4f}")
+    return advance,y,measured_turn,error
+
+
+def curved_metrics(profile,begin,end,nominal):
+    xyz,rpy,feet,_,_=begin
+    endxyz,endrpy,endfeet,_,joints=end
+    advance,y,turn,error=arc_motion_metrics(profile,(xyz,rpy[2]),(endxyz,endrpy[2]))
+    dx,dy=arc_endpoint(profile.direction*profile.stride_m,profile.turn_rad)
+    projected={}
+    for leg in LEGS:
+        f=local_point(feet[leg],xyz,rpy[2])
+        target=world_point(f,(dx,dy,0.),(0.,0.,profile.turn_rad))
+        target=world_point(target,xyz,(0.,0.,rpy[2]))
+        projected[leg]=placement_projection(feet[leg],endfeet[leg],target)
+    joint_error=max(abs(joints[n]-nominal[n]) for n in JOINTS)
+    if (not all(map(math.isfinite,(*projected.values(),*endrpy,joint_error))) or
+            min(projected.values())<profile.min_foot_m or joint_error>.08 or max(map(abs,endrpy[:2]))>.12):
+        raise RuntimeError(f"Arc foot/stance check failed: {projected}, error={joint_error}, rpy={endrpy}")
+    return {"body_advance_m":advance,"body_turn_rad":turn,"lateral_m":y,
+            "arc_target_error_m":error,"estimated_foot_advances_m":projected,
+            "nominal_return_error_rad":joint_error}
+
+
 def native_metrics(profile,start,finish):
     xyz,yaw=start
     endpoint,heading=finish
+    if profile.curving:
+        advance,y,turn,error=arc_motion_metrics(profile,start,finish)
+        return {"native_turn_deg":math.degrees(turn),"native_advance_m":advance,
+                "native_lateral_m":y,"native_arc_target_error_m":error,
+                "native_chord_m":math.dist(start[0][:2],finish[0][:2])}
     if profile.turning:
         angle=rotation_advance(xyz,endpoint,yaw,heading,profile.direction)
         return {"native_turn_deg":profile.direction*math.degrees(angle),"native_advance_m":0.,

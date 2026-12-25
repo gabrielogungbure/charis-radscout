@@ -33,9 +33,9 @@ from quasistatic_step import plan_step, mass_properties, margin, world_point
 from walk_cycle import angle_delta, placement_projection, turn_cycle_metrics, check_world_heading
 from operator_core import ContactBuffer, SPEEDS, plan_for_speed, initial_contact_source, check_world_pose, retryable_native_pose_response
 from pose_stream import HoldRecorder
-from walk_profile import get_profile
+from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
-from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, native_metrics
+from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics
 
 CMD_TOPIC="/cmd_vel"
 TELEMETRY="/radscout/teleop/telemetry"
@@ -218,7 +218,7 @@ def hold_standing(node,stream,nominal,contact_check,reference):
     return held,hold.summary()
 
 def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_start):
-    profile=get_profile(MOTION_PROFILES[cmd.direction])
+    profile=get_teleop_profile(MOTION_PROFILES[cmd.direction])
     begin=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
     xyz0,rpy0,feet0,_,initial_joints=begin
     if max(abs(initial_joints[n]-nominal[n]) for n in JOINTS)>.08:
@@ -255,7 +255,9 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
     end=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
     if lifts!=4 or placements!=4 or len(records)!=13:
         raise RuntimeError("Incomplete gait cycle")
-    if profile.turning:
+    if profile.curving:
+        metrics=curved_metrics(profile,begin,end,nominal)
+    elif profile.turning:
         metrics=turn_cycle_metrics(xyz0,rpy0[2],feet0,end[0],end[1],end[2],end[4],nominal,profile.turn_rad,profile.min_foot_m)
     else:
         metrics=linear_metrics(profile,begin,end,nominal)
@@ -293,12 +295,15 @@ def main():
     plans={}
     metadata={}
     for motion,key in MOTION_PROFILES.items():
-        profile=get_profile(key)
+        profile=get_teleop_profile(key)
         base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad)
         for speed in SPEEDS:
             stages,info=plan_for_speed(base,nominal,speed)
             plans[motion,speed]=stages
-            metadata[f"{motion}:{speed}"]=info
+            metadata[f"{motion}:{speed}"]={**info, "signed_stride_m":profile.direction*profile.stride_m,
+                                        "turn_deg":math.degrees(profile.turn_rad),
+                                        "planned_endpoint_xy_m":stages[-1].body[:2],
+                                        "minimum_planned_margin_m":min(s.min_support_margin for s in stages if s.min_support_margin is not None)}
     (out/"plans.json").write_text(json.dumps(metadata,indent=2)+"\n")
     rclpy.init()
     gate=DriveGate()
@@ -371,7 +376,7 @@ def main():
                 print(f"CYCLE {n}: {cmd.direction} {cmd.speed}",flush=True)
                 reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference)
                 append("cycles.jsonl",row)
-                total_travel+=row["native_advance_m"]
+                total_travel+=row.get("native_chord_m",row["native_advance_m"])
                 monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
                 monitor.metrics={"last_advance_m":row["native_advance_m"],"last_turn_deg":row["native_turn_deg"],
                                  "total_travel_m":total_travel,"last_cycle_sim_s":row["sim_s"]}

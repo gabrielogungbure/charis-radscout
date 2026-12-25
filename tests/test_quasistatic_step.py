@@ -6,7 +6,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from test_crawl_kinematics import model
 from leg_kinematics import LEGS, JOINTS, load_geometries
-from quasistatic_step import read_pose_retry, mass_properties, plan_step, com_body, margin, world_point, STEP_M, MIN_MARGIN_M, ORDER
+from quasistatic_step import read_pose_retry, mass_properties, plan_step, com_body, margin, world_point, arc_endpoint, STEP_M, MIN_MARGIN_M, ORDER
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -126,3 +126,29 @@ class StepTests(unittest.TestCase):
         for dx,yaw in ((.06,.1),(0.,.01),(0.,.25)):
             with self.assertRaises(ValueError):
                 plan_step(self.g,self.m,self.nominal,step_m=dx,turn_rad=yaw)
+
+
+    def test_arc_plans_have_translated_rotated_feet_and_safe_return(self):
+        for step in (-.045,.045):
+            for yaw in (-math.radians(7),math.radians(7)):
+                stages=plan_step(self.g,self.m,self.nominal,step_m=step,turn_rad=yaw)
+                dx,dy=arc_endpoint(step,yaw)
+                self.assertEqual(len(stages),13)
+                self.assertEqual(tuple(s.swing for s in stages if s.kind=="lift"),ORDER)
+                self.assertAlmostEqual(stages[-1].body[0],dx)
+                self.assertAlmostEqual(stages[-1].body[1],dy)
+                self.assertAlmostEqual(stages[-1].yaw_rad,yaw)
+                self.assertGreater(min(s.min_support_margin for s in stages if s.min_support_margin is not None),.025)
+                self.assertTrue(all(abs(s.yaw_rad)>0. for s in stages))
+                angles=[s.yaw_rad/yaw for s in stages]
+                self.assertEqual(angles,sorted(angles))
+                self.assertLess(math.dist(stages[-1].points[-1][1],tuple(self.nominal[n] for n in JOINTS)),1e-8)
+                for l,g in self.g.items():
+                    original=g.forward([self.nominal[n] for n in g.names])
+                    x,y,z=original
+                    expected=(dx+x*math.cos(yaw)-y*math.sin(yaw),dy+x*math.sin(yaw)+y*math.cos(yaw))
+                    self.assertLess(math.dist(stages[-1].feet[l][:2],expected),1e-8)
+                    self.assertGreater(math.dist(stages[-1].feet[l][:2],original[:2]),.020)
+        for step,yaw in ((.034,.1),(.051,.1),(.045,.01),(.045,.15)):
+            with self.assertRaises(ValueError):
+                plan_step(self.g,self.m,self.nominal,step_m=step,turn_rad=yaw)

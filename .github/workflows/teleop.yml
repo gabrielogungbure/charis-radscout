@@ -1,7 +1,7 @@
 name: RadScout teleoperation acceptance
 on:
   push:
-    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup']
+    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup', 'feat/v0.5.1-curved-locomotion']
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'
@@ -24,7 +24,7 @@ permissions:
 jobs:
   drive:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     container:
       image: ros:jazzy-ros-base-noble
     defaults:
@@ -82,7 +82,7 @@ jobs:
           python3 tests/validate_expanded_description.py "$file" "$(ros2 pkg prefix --share radscout_description)/config/nominal_pose.json"
       - name: Verify duplicate launch refusal and clean relaunch
         run: bash scripts/check_startup.sh
-      - name: Verify live continuous teleoperation, timeout, re-arm and arbitrary heading
+      - name: Verify live straight and curved teleoperation, timeout, re-arm and cycle-boundary transitions
         run: bash scripts/check_teleop.sh
       - name: Preserve diagnostics
         if: always()

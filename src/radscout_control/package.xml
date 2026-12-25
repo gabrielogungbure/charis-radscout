@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>radscout_control</name>
-  <version>0.5.0</version>
+  <version>0.5.1</version>
   <description>Simulation-only joint control, bounded gait verification and teleoperation for RadScout.</description>
   <maintainer email="radscout-maintainer@example.invalid">Gabriel Ogungbure</maintainer>
   <license>MIT</license>

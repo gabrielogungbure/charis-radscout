@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.1 — Curved locomotion (development)
+
+- Owner confirmed v0.5.0 arrow-key and relaunch acceptance.
+- Add four compatible translation-plus-yaw chords: forward-left/right and reverse-left/right. Opposing keys still produce neutral.
+- Plan 45 mm signed arc length and ±7° yaw per cycle, transforming all foot endpoints and distributing yaw across supported weight transfers.
+- Verify signed displacement, heading, reconstructed foot placement, contact, joint/stance and independent native Gazebo measurements.
+- Apply compatible same-speed chord additions/removals only at verified cycle boundaries; retain stop, timeout and neutral re-arm semantics for incompatible inputs.
+- Preserve straight/in-place plans; original speed and geometry remain unchanged.
+- 129 offline tests passed. New live curved and continuous-transition CI runs and owner GUI acceptance pending.
+
 ## v0.5.0 — Startup reliability (development)
 
 - Owner-verified prior checkpoint: keyboard teleoperation with 0.194 m measured translation, three cycles and stable stop.
