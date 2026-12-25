@@ -12,6 +12,8 @@ flock -n 9 || { echo "Another standing/walking trial is running."; exit 2; }
 if timeout 8s gz service -l | grep -Fxq '/world/radscout_standing/control'; then
     echo "Close other standing simulation instances."; exit 2
 fi
+GAIT="${1:-compact}"
+[[ "$GAIT" == compact || "$GAIT" == crawl ]] || exit 2
 mkdir -p log/radscout-teleop-ci
 OUT="$(mktemp -d "$ROOT/log/radscout-teleop-ci/run-XXXXXX")"
 echo "Teleop CI evidence: $OUT"
@@ -33,7 +35,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL timeout --foreground 1250s ros2 launch radscout_control teleop.launch.py gui:=false panel:=false report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
+setsid stdbuf -oL -eL timeout --foreground 1250s ros2 launch radscout_control teleop.launch.py gui:=false panel:=false gait:="$GAIT" report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
-timeout 1200s python3 scripts/drive_teleop_test.py "$OUT" | tee "$OUT/driver.log"
+timeout 1200s python3 scripts/drive_teleop_test.py "$OUT" "$GAIT" | tee "$OUT/driver.log"
 test ! -e "$OUT/failure.json"

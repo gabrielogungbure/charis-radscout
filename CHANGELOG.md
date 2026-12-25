@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.2 — Compact gait and fixed-base trot rehearsal (development)
+
+- Owner confirmed curved key combinations in v0.5.1.
+- Compact weight-transfer targets and bounded adaptive retiming; retain the 13-stage contact-verified crawl, increase forward stride to 80 mm, preserve other command endpoints.
+- Add selectable launch gait, default compact; accepted crawl remains available.
+- Record planned and measured sway, cycle duration, native translation rate and sampled tilt without weakening contact or joint limits.
+- Separate fixture-only two-cycle diagonal-pair trot rehearsal with measured FK simultaneous-lift checks; no unsupported trot.
+- 133 offline tests pass; both gait modes and fixture rehearsal scheduled for live CI.
+
 ## v0.5.1 — Curved locomotion (development)
 
 - Owner confirmed v0.5.0 arrow-key and relaunch acceptance.
@@ -8,7 +17,7 @@
 - Verify signed displacement, heading, reconstructed foot placement, contact, joint/stance and independent native Gazebo measurements.
 - Apply compatible same-speed chord additions/removals only at verified cycle boundaries; retain stop, timeout and neutral re-arm semantics for incompatible inputs.
 - Preserve straight/in-place plans; original speed and geometry remain unchanged.
-- 129 offline tests passed. New live curved and continuous-transition CI runs and owner GUI acceptance pending.
+- 129 offline tests passed. Owner confirmed combined directional-key operation; historical CI status not rechecked here.
 
 ## v0.5.0 — Startup reliability (development)
 

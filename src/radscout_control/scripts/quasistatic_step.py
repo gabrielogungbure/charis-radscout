@@ -110,7 +110,29 @@ def arc_endpoint(step_m, turn_rad):
             step_m * (1. - math.cos(turn_rad)) / turn_rad)
 
 
-def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.):
+COMPACT_GEOMETRIC_MARGIN_M = .065
+
+
+def compact_support_target(supporters, desired, interior_margin=COMPACT_GEOMETRIC_MARGIN_M):
+    """Move toward the support centroid only as far as the inward margin needs."""
+    centre=(sum(p[0] for p in supporters)/3,
+            sum(p[1] for p in supporters)/3,BODY_HEIGHT_M)
+    if margin(centre,supporters)<interior_margin:
+        raise ValueError("Compact support centroid cannot satisfy geometric margin")
+    if margin(desired,supporters)>=interior_margin:
+        return desired
+    lo,hi=0.,1.
+    for _ in range(40):
+        u=(lo+hi)/2
+        candidate=add(desired,tuple(u*x for x in sub(centre,desired)))
+        if margin(candidate,supporters)>=interior_margin:
+            hi=u
+        else:
+            lo=u
+    return add(desired,tuple(hi*x for x in sub(centre,desired)))
+
+
+def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.,compact=False):
     """World coordinates relative to the nominal standing start, no external support."""
     if not all(map(math.isfinite,(step_m,turn_rad))) or not (
             (turn_rad==0. and .030<=abs(step_m)<=.080)
@@ -155,6 +177,10 @@ def plan_step(geometries,masses,nominal,step_m=STEP_M,turn_rad=0.):
     for index,l in enumerate(ORDER):
         supporters=[feet[k] for k in LEGS if k!=l]
         centre=(sum(p[0] for p in supporters)/3,sum(p[1] for p in supporters)/3,BODY_HEIGHT_M)
+        if compact:
+            # Advance the desired body reference a little each weight transfer.
+            desired=(dx*(index+1)/5.,dy*(index+1)/5.,BODY_HEIGHT_M)
+            centre=compact_support_target(supporters,desired)
         # For an arc, distribute yaw across weight transfers while all four
         # feet are on the ground, and finish the remaining rotation at centre.
         # Straight and in-place plans retain their original motion exactly.

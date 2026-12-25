@@ -7,7 +7,9 @@ source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST GZ_PARTITION=radscout_fixture
 export PYTHONUNBUFFERED=1
-OUT="$ROOT/log/radscout-crawl-ci"
+GAIT="${1:-crawl}"
+[[ "$GAIT" == crawl || "$GAIT" == trot ]] || exit 2
+OUT="$ROOT/log/radscout-$GAIT-ci"
 mkdir -p "$OUT"
 PID=""
 cleanup() {
@@ -32,8 +34,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 setsid stdbuf -oL -eL ros2 launch radscout_control fixture.launch.py gui:=false >"$OUT/launch.log" 2>&1 &
 PID=$!
-timeout 300s ros2 run radscout_control check_crawl.py --report-dir "$OUT" | tee "$OUT/acceptance.log"
-grep -Fq 'PASS: RadScout supported crawl rehearsal.' "$OUT/acceptance.log"
+timeout 300s ros2 run radscout_control check_crawl.py --gait "$GAIT" --report-dir "$OUT" | tee "$OUT/acceptance.log"
+grep -Fq "PASS: RadScout supported $GAIT rehearsal." "$OUT/acceptance.log"
 test -s "$OUT/summary.json"
 test -s "$OUT/feedback.csv"
 kill -0 "$PID"

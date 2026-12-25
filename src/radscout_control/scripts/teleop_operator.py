@@ -31,11 +31,11 @@ from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import plan_step, mass_properties, margin, world_point
 from walk_cycle import angle_delta, placement_projection, turn_cycle_metrics, check_world_heading
-from operator_core import ContactBuffer, SPEEDS, plan_for_speed, initial_contact_source, check_world_pose, retryable_native_pose_response
+from operator_core import ContactBuffer, SPEEDS, plan_for_speed, compact_plan_for_speed, plan_sway, sway_distance, initial_contact_source, check_world_pose, retryable_native_pose_response
 from pose_stream import HoldRecorder
 from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
-from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics
+from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics, drive_profile, local_point
 
 CMD_TOPIC="/cmd_vel"
 TELEMETRY="/radscout/teleop/telemetry"
@@ -50,9 +50,10 @@ def command_qos():
                       reliability=ReliabilityPolicy.BEST_EFFORT,durability=DurabilityPolicy.VOLATILE)
 
 class Monitor(PoseSubscriber):
-    def __init__(self,gate):
+    def __init__(self,gate,gait):
         super().__init__()
         self.gate=gate
+        self.gait=gait
         self.contacts=ContactBuffer()
         self.sub_contacts=[self.create_subscription(Contacts,f"/radscout/walk/contact/{leg}",
             lambda msg,leg=leg:self.contacts.ingest(leg,[(c.collision1.name,c.collision2.name) for c in msg.contacts]),
@@ -90,6 +91,7 @@ class Monitor(PoseSubscriber):
             self.gate.stop("Multiple command publishers")
         self.gate.tick()
         data=self.gate.snapshot()
+        data["gait"]=self.gait
         data.update({"arming":self.arming_last,"executing_cycle":self.executing_cycle,"native":self.native,"metrics":self.metrics,"xyz":None,"yaw_deg":None,"path":[]})
         try:
             s=self.buffer.fresh(timeout=0.,require_clock=True)
@@ -217,8 +219,8 @@ def hold_standing(node,stream,nominal,contact_check,reference):
         raise RuntimeError("Native world pose drifted during hold")
     return held,hold.summary()
 
-def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_start):
-    profile=get_teleop_profile(MOTION_PROFILES[cmd.direction])
+def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_start, gait, planned):
+    profile=drive_profile(cmd.direction,gait)
     begin=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
     xyz0,rpy0,feet0,_,initial_joints=begin
     if max(abs(initial_joints[n]-nominal[n]) for n in JOINTS)>.08:
@@ -266,7 +268,13 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
     sim_s=(motion_guard(stream).stamp_ns-start_ns)/1e9
     if sim_s<=0:
         raise RuntimeError("Invalid cycle time")
-    return native_end,{"cycle":n,"command":cmd.direction,"speed":cmd.speed,"lifts":lifts,"placements":placements,
+    dx,dy=stages[-1].body[:2]
+    measured_sway=max((sway_distance(*local_point(s["xyz"],xyz0,rpy0[2])[:2],dx,dy) for s in samples),default=0.)
+    travel=nm.get("native_chord_m",nm["native_advance_m"])
+    return native_end,{"gait":gait,"planned_cycle_s":planned["planned_cycle_s"],
+                       "planned_sway_m":planned["planned_sway_m"],"measured_sway_m":measured_sway,
+                       "max_sampled_roll_pitch_rad":max((max(abs(s["rpy"][0]),abs(s["rpy"][1])) for s in samples),default=0.),
+                       "verified_translation_mps":travel/sim_s,"cycle":n,"command":cmd.direction,"speed":cmd.speed,"lifts":lifts,"placements":placements,
                        "start_xyz":native_start[0],"start_yaw_rad":native_start[1],
                        "finish_xyz":native_end[0],"finish_yaw_rad":native_end[1],
                        "sim_s":sim_s,"wall_s":time.monotonic()-start_wall,
@@ -275,6 +283,7 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",default="")
+    p.add_argument("--gait",choices=("crawl","compact"),default="compact")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the isolated RadScout teleop launch")
@@ -295,19 +304,19 @@ def main():
     plans={}
     metadata={}
     for motion,key in MOTION_PROFILES.items():
-        profile=get_teleop_profile(key)
-        base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad)
+        profile=drive_profile(motion,args.gait)
+        base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad,compact=args.gait=="compact")
         for speed in SPEEDS:
-            stages,info=plan_for_speed(base,nominal,speed)
+            stages,info=(compact_plan_for_speed if args.gait=="compact" else plan_for_speed)(base,nominal,speed)
             plans[motion,speed]=stages
-            metadata[f"{motion}:{speed}"]={**info, "signed_stride_m":profile.direction*profile.stride_m,
+            metadata[f"{motion}:{speed}"]={**info, "gait":args.gait,"planned_sway_m":plan_sway(stages),"signed_stride_m":profile.direction*profile.stride_m,
                                         "turn_deg":math.degrees(profile.turn_rad),
                                         "planned_endpoint_xy_m":stages[-1].body[:2],
                                         "minimum_planned_margin_m":min(s.min_support_margin for s in stages if s.min_support_margin is not None)}
     (out/"plans.json").write_text(json.dumps(metadata,indent=2)+"\n")
     rclpy.init()
     gate=DriveGate()
-    monitor=Monitor(gate)
+    monitor=Monitor(gate,args.gait)
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -374,15 +383,15 @@ def main():
                     reference=current
                 monitor.executing_cycle=n
                 print(f"CYCLE {n}: {cmd.direction} {cmd.speed}",flush=True)
-                reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference)
+                reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference,args.gait,metadata[f"{cmd.direction}:{cmd.speed}"])
                 append("cycles.jsonl",row)
                 total_travel+=row.get("native_chord_m",row["native_advance_m"])
                 monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
                 monitor.metrics={"last_advance_m":row["native_advance_m"],"last_turn_deg":row["native_turn_deg"],
-                                 "total_travel_m":total_travel,"last_cycle_sim_s":row["sim_s"]}
+                                 "total_travel_m":total_travel,"last_cycle_sim_s":row["sim_s"],"verified_translation_mps":row["verified_translation_mps"],"measured_sway_m":row["measured_sway_m"],"max_sampled_roll_pitch_rad":row["max_sampled_roll_pitch_rad"]}
                 gate.finish_cycle()
                 monitor.executing_cycle=None
-                print(f"PASS: cycle {n} {cmd.direction}; native advance={row['native_advance_m']*1000:.1f} mm; signed turn={row['native_turn_deg']:.2f} deg.",flush=True)
+                print(f"PASS: cycle {n} {cmd.direction}; native advance={row['native_advance_m']*1000:.1f} mm; signed turn={row['native_turn_deg']:.2f} deg; {row['sim_s']:.2f} sim s; verified translation={row['verified_translation_mps']:.4f} m/s; sway={row['measured_sway_m']*1000:.1f} mm.",flush=True)
             elif gate.snapshot()["state"]=="HOLDING":
                 reason=gate.snapshot()["stop_reason"]
                 reference,summary=hold_standing(node,stream,nominal,contact_check,reference)

@@ -23,6 +23,7 @@ from check_fixture import FixtureCheck, verify_anchor
 from leg_kinematics import JOINTS, LEGS, parse_urdf
 from crawl_gait import CYCLES, plan_crawl
 from crawl_metrics import CrawlTracker
+from trot_gait import plan_trot, TrotTracker
 
 
 def duration(seconds):
@@ -93,11 +94,12 @@ def run_goal(node, plan, tracker):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report-dir", type=Path)
+    parser.add_argument("--gait",choices=("crawl","trot"),default="crawl")
     args = parser.parse_args()
     if os.environ.get("ROS_DOMAIN_ID") != "77" or os.environ.get("GZ_PARTITION") != WORLD:
         raise SystemExit("Refusing motion: use the dedicated permanent fixture domain and partition.")
     if args.report_dir is None:
-        parent = Path("log/radscout-crawl")
+        parent = Path(f"log/radscout-{args.gait}")
         parent.mkdir(parents=True, exist_ok=True)
         directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
     else:
@@ -125,7 +127,7 @@ def main():
     try:
         # Use exactly the expanded source description behind the accepted fixture.
         geometries = parse_urdf(xacro.process_file(str(share / "urdf/radscout.urdf.xacro")).toxml())
-        plan, planned = plan_crawl(geometries, nominal)
+        plan, planned = (plan_trot if args.gait=="trot" else plan_crawl)(geometries, nominal)
         write_plan(plan, directory)
         print(f"PASS: validated two-cycle IK plan; {planned['planned_points']} points; "
               f"maximum IK residual={planned['max_ik_residual_m']:.3g} m; "
@@ -134,8 +136,8 @@ def main():
         node.verify_controllers()
         verify_anchor()
         node.move(nominal, "supported nominal starting pose")
-        tracker = CrawlTracker(geometries, nominal, directory / "feedback.csv")
-        print("Executing two supported crawl cycles; chassis stays fixed.", flush=True)
+        tracker = (TrotTracker if args.gait=="trot" else CrawlTracker)(geometries, nominal, directory / "feedback.csv")
+        print(f"Executing two supported {args.gait} cycles; chassis stays fixed.", flush=True)
         measured = run_goal(node, plan, tracker)
         _, stamp = node.fresh_state()
         final, _ = node.fresh_state(stamp)
@@ -151,10 +153,10 @@ def main():
               f"max joint error={measured['max_measured_joint_tracking_error_rad']:.4f} rad; "
               f"max FK foot error={measured['max_fk_foot_tracking_error_m']*1000:.2f} mm; "
               f"nominal return error={endpoint:.4f} rad.", flush=True)
-        summary = {"status": "pass", **planned, **measured, "nominal_return_error_rad": endpoint,
+        summary = {"status": "pass", "gait":args.gait, **planned, **measured, "nominal_return_error_rad": endpoint,
                    "fixture": WORLD, "scope": "fixed-base gait rehearsal; no ground locomotion"}
         (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-        print("PASS: RadScout supported crawl rehearsal.", flush=True)
+        print(f"PASS: RadScout supported {args.gait} rehearsal.", flush=True)
         return 0
     except (RuntimeError, subprocess.SubprocessError, ValueError) as exc:
         (directory / "failure.json").write_text(json.dumps({"status": "fail", "reason": str(exc)}) + "\n")

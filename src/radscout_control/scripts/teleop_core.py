@@ -324,3 +324,11 @@ def native_metrics(profile,start,finish):
 
 def can_start_cycle(xyz):
     return len(xyz)==3 and all(map(math.isfinite,xyz)) and math.hypot(*xyz[:2])<=START_RADIUS_M
+
+
+def drive_profile(motion,gait):
+    """Leave the accepted crawl geometry intact; compact uses the verified long forward stride."""
+    if gait not in ("crawl","compact"):
+        raise ValueError("Unknown gait")
+    from walk_profile import get_teleop_profile
+    return get_teleop_profile("long" if gait=="compact" and motion=="forward" else MOTION_PROFILES[motion])

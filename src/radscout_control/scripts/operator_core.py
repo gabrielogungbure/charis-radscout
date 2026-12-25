@@ -144,6 +144,36 @@ def plan_for_speed(stages,nominal,speed):
                    "stage_tempos":tempos}
 
 
+COMPACT_SPEED_LIMITS = {"slow":(1.5,.68), "normal":(2.4,.90), "fast":(3.5,1.08)}
+COMPACT_MIN_STAGE_S = .70
+
+
+def compact_plan_for_speed(stages,nominal,speed):
+    """Use less sway and remove unused stage time, keeping hard joint limits."""
+    if speed not in COMPACT_SPEED_LIMITS:
+        raise ValueError("Unknown speed preset")
+    max_tempo,design_speed=COMPACT_SPEED_LIMITS[speed]
+    peaks=_stage_peaks(stages,nominal)
+    tempos=[min(max_tempo,design_speed/p if p else max_tempo,
+                stage.points[-1][0]/COMPACT_MIN_STAGE_S)
+            for stage,p in zip(stages,peaks)]
+    result=_retime(stages,tempos,nominal)
+    return result,{"name":speed,"planned_cycle_s":sum(s.points[-1][0] for s in result),
+                   "peak_joint_rad_s":max(_stage_peaks(result,nominal)),
+                   "stage_tempos":tempos,"minimum_stage_s":min(s.points[-1][0] for s in result)}
+
+
+def sway_distance(x,y,dx,dy):
+    chord=math.hypot(dx,dy)
+    return abs(dx*y-dy*x)/chord if chord>1e-9 else abs(y)
+
+
+def plan_sway(stages):
+    """Maximum lateral departure from the straight line between cycle ends."""
+    dx,dy=stages[-1].body[:2]
+    return max(sway_distance(*s.body[:2],dx,dy) for s in stages)
+
+
 def cycle_timing(sim_start_ns,sim_end_ns,wall_start,wall_end,advance_m,turning=False):
     """Measured verified active cycle interval, excluding inter-cycle holds."""
     sim_s=(sim_end_ns-sim_start_ns)/1e9

@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.5.1 development — curved locomotion.** The owner verified the v0.5.0 startup/relaunch and both WASD and arrow-key controls. The [curved locomotion checkpoint](docs/CURVED_LOCOMOTION.md) adds four combined translation/yaw commands using an actual transformed-foot inverse-kinematics plan, with measured motion checks and cycle-boundary transitions. Previous speed presets and stop/re-arm interlocks are retained. All 129 offline tests pass; v0.5.1 live simulation and owner acceptance are pending.
+**v0.5.2 development — compact gait and diagonal-pair rehearsal.** The owner confirmed v0.5.1 combined directional-key operation. The [compact gait checkpoint](docs/COMPACT_GAIT.md) adds a faster, reduced-sway quasi-static mode with an 80 mm forward stride, measured cycle duration and translation speed. The verified conservative crawl is retained. A separate, permanently anchored diagonal-pair trot rehearsal does not permit unsupported trot. All 133 offline tests pass; live Gazebo and owner acceptance of v0.5.2 are pending.
 
 The [archived prototype](https://github.com/gabrielogungbure/charis-radscout/tree/archive/v0.1-prototype) retains the earlier implementation as a research reference. Its presence does not establish that its simulation works. Parts may be reintroduced only after review and acceptance.
 

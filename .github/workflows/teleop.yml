@@ -1,7 +1,7 @@
 name: RadScout teleoperation acceptance
 on:
   push:
-    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup', 'feat/v0.5.1-curved-locomotion']
+    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup', 'feat/v0.5.1-curved-locomotion', 'feat/v0.5.2-compact-gait']
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'
@@ -23,6 +23,10 @@ permissions:
   contents: read
 jobs:
   drive:
+    strategy:
+      fail-fast: false
+      matrix:
+        gait: [crawl, compact]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
@@ -83,12 +87,12 @@ jobs:
       - name: Verify duplicate launch refusal and clean relaunch
         run: bash scripts/check_startup.sh
       - name: Verify live straight and curved teleoperation, timeout, re-arm and cycle-boundary transitions
-        run: bash scripts/check_teleop.sh
+        run: bash scripts/check_teleop.sh ${{ matrix.gait }}
       - name: Preserve diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: radscout-teleop-logs
+          name: radscout-teleop-logs-${{ matrix.gait }}
           path: log/
           if-no-files-found: ignore
           retention-days: 14

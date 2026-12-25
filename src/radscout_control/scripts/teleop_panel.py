@@ -206,7 +206,7 @@ def main():
         cycles.set(str(d.get("cycles",0)))
         n=d.get("native")
         m=d.get("metrics") or {}
-        metric.set(f"Last verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
+        metric.set(f"Gait: {d.get('gait','—')} | Last cycle: {m.get('last_cycle_sim_s',0.):.2f} sim s | {m.get('verified_translation_mps',0.):.4f} m/s | sway {1000*m.get('measured_sway_m',0.):.1f} mm\nLast verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
         draw(d)
         root.after(100,tick)
     def close():

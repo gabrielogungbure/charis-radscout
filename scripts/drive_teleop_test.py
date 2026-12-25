@@ -47,6 +47,7 @@ class Driver(Node):
 
 def main():
     out=Path(sys.argv[1])
+    gait=sys.argv[2] if len(sys.argv)>2 else "compact"
     rclpy.init()
     d=Driver()
     try:
@@ -101,6 +102,12 @@ def main():
         assert [r["command"] for r in rows]==["forward","forward","left","forward","reverse","right",
               "forward_left","forward_left","forward","forward_right","reverse_left","reverse_right"]
         assert rows[3]["speed"]=="fast"
+        assert all(r["gait"]==gait and r["sim_s"]>0 and r["planned_cycle_s"]>0
+                   and math.isfinite(r["measured_sway_m"]) for r in rows)
+        for row in (rows[0],rows[1],rows[3],rows[8]):
+            assert row["native_advance_m"] >= (.060 if gait=="compact" else .045)
+            assert abs(row["verified_translation_mps"]-row["native_advance_m"]/row["sim_s"])<1e-9
+        print(f"METRICS: {gait} normal forward: {rows[0]['verified_translation_mps']:.4f} m/s; fast: {rows[3]['verified_translation_mps']:.4f} m/s",flush=True)
         assert all(r["lifts"]==r["placements"]==4 and len(r["stages"])==13 for r in rows)
         assert rows[2]["native_turn_deg"]>=5 and rows[5]["native_turn_deg"]<=-5
         a=rows[3];yaw=a["start_yaw_rad"];dx=a["finish_xyz"][0]-a["start_xyz"][0];dy=a["finish_xyz"][1]-a["start_xyz"][1]
