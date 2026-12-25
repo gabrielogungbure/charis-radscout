@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.4 — Adaptive quasi-static walking (development)
+
+- Accept owner-verified v0.5.3 unsupported posture recovery and both passing prior live CI workflows.
+- Add opt-in adaptive teleoperation using the compact 80 mm forward stride and all eight commands. Change bounded IMU-based trim on four-foot weight shifts only, hold during swing/place, and return to nominal at cycle closure. Preserve Cartesian foot paths and validate sampled IK, support margins and rates before each command.
+- Require fresh streamed support contact in adaptive mode; monitor sustained negative or stale required-foot evidence during actions, and check independent pose/IMU synchronisation.
+- Add explicitly enabled, one-time commanded 2° roll bias during the first forward walking cycle, scored using measured recovery, not planned targets. No external force test.
+- Integrate live IMU, body height, required contact and trim status into teleop; retain labelled final measurements on the stationary posture panel.
+- 147 offline tests passed; independent live CI and owner verification pending. Crawl, compact and adaptive qualification run separately in CI.
+
 ## v0.5.3 — IMU posture feedback (development)
 
 - Record owner acceptance of v0.5.2 compact walking (432 mm measured translation in five cycles) and supported diagonal rehearsal; both preceding live CI workflows passed.

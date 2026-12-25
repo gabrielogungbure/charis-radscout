@@ -25,7 +25,7 @@ IMU_NAME = "body_imu"
 from walk_profile import get_profile, PROFILES
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False, adaptive=False):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -69,9 +69,11 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
         ET.SubElement(sensor, "always_on").text = "true"
         ET.SubElement(sensor, "update_rate").text = "50"
         ET.SubElement(ET.SubElement(sensor, "contact"), "collision").text = collision.get("name")
-    if balance:
-        if not pose_stream or walk_course or teleop:
-            raise ValueError("Balance requires isolated pose-stream world")
+    if balance and (not pose_stream or walk_course or teleop or adaptive):
+        raise ValueError("Balance requires isolated pose-stream world")
+    if adaptive and (not teleop or not pose_stream or walk_course or balance):
+        raise ValueError("Adaptive IMU requires isolated teleoperation")
+    if balance or adaptive:
         ET.SubElement(world,"plugin",filename="gz-sim-imu-system",name="gz::sim::systems::Imu")
         imu=ET.SubElement(model.find(f"link[@name='{chassis}']"),"sensor",name=IMU_NAME,type="imu")
         for tag,value in (("pose","0 0 0 0 0 0"),("always_on","true"),("update_rate","50"),("topic",IMU_TOPIC)):
@@ -170,6 +172,7 @@ def main():
     parser.add_argument('--walk-course', action='store_true')
     parser.add_argument('--teleop', action='store_true')
     parser.add_argument('--balance', action='store_true')
+    parser.add_argument('--adaptive', action='store_true')
     parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
     parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
@@ -182,7 +185,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance,adaptive=args.adaptive)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

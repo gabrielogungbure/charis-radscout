@@ -41,8 +41,8 @@ def main():
     node=Panel()
     root=tk.Tk()
     root.title("RadScout | Teleoperation")
-    root.geometry("745x715")
-    root.minsize(650,640)
+    root.geometry("785x795")
+    root.minsize(680,660)
     bg="#101820"; surface="#1c2933"; teal="#66ddcb"
     root.configure(bg=bg)
     style=ttk.Style();style.theme_use("clam")
@@ -61,6 +61,14 @@ def main():
         frame=ttk.Frame(stats);frame.pack(side="left",fill="x",expand=True)
         ttk.Label(frame,text=title).pack(anchor="w")
         ttk.Label(frame,textvariable=var,style="Metric.TLabel").pack(anchor="w")
+    adaptive_frame=ttk.Frame(outer)
+    attitude=tk.StringVar(value="")
+    contacts=tk.StringVar(value="")
+    feedback=tk.StringVar(value="")
+    ttk.Label(adaptive_frame,textvariable=attitude,foreground=teal,wraplength=730).pack(anchor="w")
+    ttk.Label(adaptive_frame,textvariable=contacts,wraplength=730).pack(anchor="w")
+    ttk.Label(adaptive_frame,textvariable=feedback,wraplength=730).pack(anchor="w")
+    adaptive_visible=[False]
     body=ttk.Frame(outer);body.pack(fill="both",expand=True,pady=10)
     drive=ttk.Frame(body);drive.pack(side="left",fill="y",padx=(0,12))
     ttk.Label(drive,text="Drive controls · speed").pack(anchor="w")
@@ -207,6 +215,26 @@ def main():
         n=d.get("native")
         m=d.get("metrics") or {}
         metric.set(f"Gait: {d.get('gait','—')} | Last cycle: {m.get('last_cycle_sim_s',0.):.2f} sim s | {m.get('verified_translation_mps',0.):.4f} m/s | sway {1000*m.get('measured_sway_m',0.):.1f} mm\nLast verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
+        a=d.get("adaptive")
+        if a and not adaptive_visible[0]:
+            adaptive_frame.pack(fill="x",pady=(10,0),before=body)
+            adaptive_visible[0]=True
+        if a:
+            live=a.get("live") if fresh else None
+            displayed=live or a.get("last_verified_imu")
+            if displayed:
+                r,p,_=displayed["rpy"]
+                attitude.set(f"{'LIVE IMU' if live else 'LAST VERIFIED IMU'}  ·  Roll {math.degrees(r):+.2f}°  ·  Pitch {math.degrees(p):+.2f}°  ·  Height {displayed['xyz'][2]:.3f} m")
+            else:
+                attitude.set("IMU: waiting for verified measurement")
+            cs=a.get("contact_states",{}) if fresh else {}
+            required=set(a.get("required_support",[]))
+            contacts.set("Support: "+"   ".join(f"{leg.upper()}{'*' if leg in required else ''}: {cs.get(leg,'STALE').replace('NO_CONTACT','OPEN')}" for leg in ("fl","fr","rl","rr"))+"   (* required)")
+            trim=a.get("trim_rad",(0.,0.))
+            result=a.get("qualification_result")
+            suffix=(f" | Recovery {result['reduction_percent']:.1f}%" if result else
+                    " | Bias test armed for first forward cycle" if a.get("qualification") else "")
+            feedback.set(f"Trim {math.degrees(trim[0]):+.2f}° / {math.degrees(trim[1]):+.2f}° · {a.get('stage') or 'Standing'}"+suffix)
         draw(d)
         root.after(100,tick)
     def close():

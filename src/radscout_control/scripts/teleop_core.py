@@ -328,7 +328,7 @@ def can_start_cycle(xyz):
 
 def drive_profile(motion,gait):
     """Leave the accepted crawl geometry intact; compact uses the verified long forward stride."""
-    if gait not in ("crawl","compact"):
+    if gait not in ("crawl","compact","adaptive"):
         raise ValueError("Unknown gait")
     from walk_profile import get_teleop_profile
-    return get_teleop_profile("long" if gait=="compact" and motion=="forward" else MOTION_PROFILES[motion])
+    return get_teleop_profile("long" if gait in ("compact","adaptive") and motion=="forward" else MOTION_PROFILES[motion])

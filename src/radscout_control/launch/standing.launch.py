@@ -34,6 +34,9 @@ def configure(context):
     balance = LaunchConfiguration("balance").perform(context).lower()
     if balance not in ("true","false") or (balance=="true" and (teleop=="true" or walk_course=="true" or pose_stream!="true")):
         raise ValueError("balance requires an isolated pose stream, without walking")
+    adaptive=LaunchConfiguration("adaptive").perform(context).lower()
+    if adaptive not in ("true","false") or (adaptive=="true" and (teleop!="true" or balance=="true")):
+        raise ValueError("Adaptive sensor mode requires teleoperation")
     walk_profile = LaunchConfiguration("walk_profile").perform(context)
     if walk_profile not in ("short","wide","long","reverse","left","right"):
         raise ValueError("walk_profile must be short, wide, long, reverse, left or right")
@@ -62,6 +65,8 @@ def configure(context):
             command.append("--teleop")
         if balance=="true":
             command.append("--balance")
+        if adaptive=="true":
+            command.append("--adaptive")
         subprocess.run(command, check=True, timeout=90)
         description = (tmp / "standing.urdf").read_text()
     except BaseException:
@@ -107,7 +112,7 @@ def configure(context):
                                 gz_topic_name="/radscout/standing/release",
                                 ros_type_name="std_msgs/msg/Empty",gz_type_name="gz.msgs.Empty",
                                 direction="ROS_TO_GZ",lazy=False,subscriber_queue=1))
-        if balance=="true":
+        if balance=="true" or adaptive=="true":
             mapping.append(dict(ros_topic_name="/radscout/balance/imu",gz_topic_name="/radscout/balance/imu",
                                 ros_type_name="sensor_msgs/msg/Imu",gz_type_name="gz.msgs.IMU",direction="GZ_TO_ROS"))
         config=tmp/"bridge.json"
@@ -158,6 +163,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
         DeclareLaunchArgument("walk_profile",default_value="short",description="Course profile: short, wide, long, reverse, left or right"),
+        DeclareLaunchArgument("adaptive",default_value="false"),
         DeclareLaunchArgument("balance",default_value="false",description="Isolated IMU posture-control experiment"),
         DeclareLaunchArgument("teleop",default_value="false",description="Open driving arena; no target distance"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),

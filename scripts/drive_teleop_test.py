@@ -101,11 +101,22 @@ def main():
         events=[json.loads(x) for x in (out/"events.jsonl").read_text().splitlines()]
         assert [r["command"] for r in rows]==["forward","forward","left","forward","reverse","right",
               "forward_left","forward_left","forward","forward_right","reverse_left","reverse_right"]
+        if gait=="adaptive":
+            assert all(r["adaptive_feedback_updates"]>=3 and r["adaptive_min_planned_margin_m"]>=.025
+                       and r["adaptive_max_joint_speed_rad_s"]<=1.2
+                       and r["adaptive_final_trim_rad"]==[0.,0.] for r in rows)
+            assert all(len(st["action_imu_samples"])>=1 and len(st["imu_after_rad"])==2
+                       for r in rows for st in r["stages"])
+            q=rows[0]["qualification_result"]
+            assert q["initial_tilt_rad"]>=.022 and q["recovered_tilt_rad"]<=.018 and q["reduction_percent"]>=45.
+            assert sum("qualification_result" in r for r in rows)==1
+            assert all(st["trim_start_rad"]==st["trim_target_rad"] for r in rows for st in r["stages"] if st["kind"] in ("lift","place"))
+            print(f"PASS: IMU adaptive walking recovery; measured reduction {q['reduction_percent']:.1f}%; all eight directions.",flush=True)
         assert rows[3]["speed"]=="fast"
         assert all(r["gait"]==gait and r["sim_s"]>0 and r["planned_cycle_s"]>0
                    and math.isfinite(r["measured_sway_m"]) for r in rows)
         for row in (rows[0],rows[1],rows[3],rows[8]):
-            assert row["native_advance_m"] >= (.060 if gait=="compact" else .045)
+            assert row["native_advance_m"] >= (.060 if gait in ("compact","adaptive") else .045)
             assert abs(row["verified_translation_mps"]-row["native_advance_m"]/row["sim_s"])<1e-9
         print(f"METRICS: {gait} normal forward: {rows[0]['verified_translation_mps']:.4f} m/s; fast: {rows[3]['verified_translation_mps']:.4f} m/s",flush=True)
         assert all(r["lifts"]==r["placements"]==4 and len(r["stages"])==13 for r in rows)

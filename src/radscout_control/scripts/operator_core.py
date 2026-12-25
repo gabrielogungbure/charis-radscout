@@ -212,18 +212,41 @@ class ContactBuffer:
         self.condition=threading.Condition()
         self.samples={}
         self.counts={l:0 for l in LEGS}
+        self.last_positive={}
 
     def ingest(self,leg,pairs,receipt=None):
         pairs=tuple(pairs)
         with self.condition:
             self.samples[leg]=(time.monotonic() if receipt is None else receipt,
                                contact_pair(leg,pairs),pairs)
+            if self.samples[leg][1]:
+                self.last_positive[leg]=self.samples[leg][0]
             self.counts[leg]+=1
             self.condition.notify_all()
 
     def message_counts(self):
         with self.condition:
             return dict(self.counts)
+
+    def snapshot(self,now=None):
+        """Latest receipt-based evidence, never infer contact from silence."""
+        with self.condition:
+            now=time.monotonic() if now is None else now
+            return {l:("CONTACT" if self.samples[l][1] else "NO_CONTACT")
+                    if l in self.samples and 0<=now-self.samples[l][0]<=.5
+                    else "STALE" for l in LEGS}
+
+    def guard_support(self,legs,now=None):
+        """Adaptive mode only: detect sustained missing or negative support."""
+        with self.condition:
+            now=time.monotonic() if now is None else now
+            for l in legs:
+                last=self.last_positive.get(l)
+                latest=self.samples.get(l)
+                if last is None or now-last>1.2 or now<last:
+                    raise RuntimeError(f"Missing advancing support contact: {l}")
+                if latest is not None and not latest[1] and now-last>.35:
+                    raise RuntimeError(f"Sustained negative support contact: {l}")
 
     def wait(self,legs,after,timeout=5.):
         deadline=time.monotonic()+timeout

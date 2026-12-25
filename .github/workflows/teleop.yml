@@ -1,7 +1,7 @@
 name: RadScout teleoperation acceptance
 on:
   push:
-    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup', 'feat/v0.5.1-curved-locomotion', 'feat/v0.5.2-compact-gait', 'feat/v0.5.3-balance-feedback']
+    branches: [main, 'feat/v0.4.9-teleoperation', 'feat/v0.4.9.1-arming', 'feat/v0.5.0-startup', 'feat/v0.5.1-curved-locomotion', 'feat/v0.5.2-compact-gait', 'feat/v0.5.3-balance-feedback', 'feat/v0.5.4-adaptive-walking']
     paths:
       - 'src/**'
       - 'scripts/check_teleop.sh'
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gait: [crawl, compact]
+        gait: [crawl, compact, adaptive]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:

@@ -73,8 +73,14 @@ def main():
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {len(evidence['feet'])}/4 · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
         if not fresh or not live:
-            for v in variables:v.set("—")
-            freshness.set("Last status only — no live measurement" if data else "No status stream")
+            last=data.get("sample")
+            if last and last.get("imu_rpy") and last.get("xyz"):
+                r,p,_=last["imu_rpy"];z=last["xyz"][2]
+                for v,val in zip(variables,(f"{math.degrees(r):+.2f}°",f"{math.degrees(p):+.2f}°",f"{z:.3f} m")):v.set(val)
+                freshness.set("LAST VERIFIED measurement — live telemetry ended")
+            else:
+                for v in variables:v.set("—")
+                freshness.set("Last status only — no live measurement" if data else "No status stream")
         else:
             r,p,_=live["rpy"];z=live["xyz"][2]
             for v,val in zip(variables,(f"{math.degrees(r):+.2f}°",f"{math.degrees(p):+.2f}°",f"{z:.3f} m")):v.set(val)

@@ -18,6 +18,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPo
 from rclpy.utilities import remove_ros_args
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist
+from sensor_msgs.msg import Imu
 from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
 from ros_gz_interfaces.msg import Contacts
@@ -25,7 +26,7 @@ from rclpy.qos import qos_profile_sensor_data
 import xacro
 
 from build_fixture import parse_model_pose
-from build_standing import WORLD, RELEASE, POSE_TOPIC
+from build_standing import WORLD, RELEASE, POSE_TOPIC, IMU_TOPIC
 from check_step import PoseSubscriber, guard, supported_pose, run_stage, observation, ground_contacts
 from check_fixture import FixtureCheck
 from leg_kinematics import JOINTS, LEGS, load_geometries
@@ -33,6 +34,8 @@ from quasistatic_step import plan_step, mass_properties, margin, world_point
 from walk_cycle import angle_delta, placement_projection, turn_cycle_metrics, check_world_heading
 from operator_core import ContactBuffer, SPEEDS, plan_for_speed, compact_plan_for_speed, plan_sway, sway_distance, initial_contact_source, check_world_pose, retryable_native_pose_response
 from pose_stream import HoldRecorder
+from balance_core import ImuBuffer
+from adaptive_core import adapt_stage, feedback_trim, QUALIFICATION_BIAS, qualification_metrics
 from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
 from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics, drive_profile, local_point
@@ -50,10 +53,20 @@ def command_qos():
                       reliability=ReliabilityPolicy.BEST_EFFORT,durability=DurabilityPolicy.VOLATILE)
 
 class Monitor(PoseSubscriber):
-    def __init__(self,gate,gait):
+    def __init__(self,gate,gait,qualification=False):
         super().__init__()
         self.gate=gate
         self.gait=gait
+        self.qualification=qualification
+        self.qualification_done=False
+        self.imu=ImuBuffer() if gait=="adaptive" else None
+        self.imu_sub=self.create_subscription(Imu,IMU_TOPIC,self.on_imu,qos_profile_sensor_data) if self.imu else None
+        self.imu_last=None
+        self.required_support=()
+        self.trim=(0.,0.)
+        self.stage_label=""
+        self.recovery=None
+        self.last_contacts=None
         self.contacts=ContactBuffer()
         self.sub_contacts=[self.create_subscription(Contacts,f"/radscout/walk/contact/{leg}",
             lambda msg,leg=leg:self.contacts.ingest(leg,[(c.collision1.name,c.collision2.name) for c in msg.contacts]),
@@ -69,6 +82,42 @@ class Monitor(PoseSubscriber):
         self.metrics={}
         self.executing_cycle=None
         self.create_timer(.10,self.update)
+
+    def on_imu(self,msg,info):
+        q=msg.orientation;w=msg.angular_velocity;a=msg.linear_acceleration
+        self.imu.ingest(msg.header.stamp.sec*10**9+msg.header.stamp.nanosec,msg.header.frame_id,
+                        (q.x,q.y,q.z,q.w),(w.x,w.y,w.z),(a.x,a.y,a.z),publisher=info.get("publisher_gid"))
+
+    def check_publishers(self):
+        super().check_publishers()
+        if self.imu:
+            for topic in (IMU_TOPIC,*(f"/radscout/walk/contact/{l}" for l in LEGS)):
+                if self.count_publishers(topic)>1:
+                    self.imu.fail("Multiple publishers on "+topic)
+
+    def wait_imu(self):
+        deadline=time.monotonic()+35.
+        last=None
+        while time.monotonic()<deadline:
+            try:
+                s=supported_pose(self.buffer)
+                imu=self.imu.checked(s)
+                if self.count_publishers(IMU_TOPIC)==1 and 8.<math.hypot(*imu.acceleration)<12.:
+                    if last is not None and imu.stamp_ns>last:
+                        print("PASS: advancing, synchronised simulated IMU before enabling adaptive drive.",flush=True)
+                        return
+                    last=imu.stamp_ns
+            except RuntimeError:
+                pass
+            time.sleep(.1)
+        raise RuntimeError("Adaptive IMU startup failed: "+(self.imu.error or "missing/invalid sensor"))
+
+    def adaptive_guard(self,pose,required=LEGS):
+        imu=self.imu.checked(pose)
+        self.contacts.guard_support(required)
+        self.imu_last={"stamp_ns":imu.stamp_ns,"rpy":imu.rpy,"gyro":imu.gyro,"xyz":pose.xyz,
+                       "acceleration":imu.acceleration}
+        return imu
 
     def enable(self,req,res):
         res.success,res.message=self.gate.enable()
@@ -105,7 +154,19 @@ class Monitor(PoseSubscriber):
             data["pose_stale"]=True
             # A paused failure has no fresh pose; preserve explicitly labelled
             # last-observed arming data in the GUI, not as live telemetry.
-        self.pub.publish(String(data=json.dumps(data)))
+        if self.imu:
+            live=None
+            try:
+                p=self.buffer.fresh(timeout=0.,require_clock=True)
+                imu=self.imu.checked(p)
+                live={"stamp_ns":imu.stamp_ns,"rpy":imu.rpy,"gyro":imu.gyro,"xyz":p.xyz}
+            except RuntimeError:
+                pass
+            data["adaptive"]={"live":live,"last_verified_imu":self.imu_last,"trim_rad":self.trim,
+                              "required_support":list(self.required_support),"contact_states":self.contacts.snapshot(),
+                              "stage":self.stage_label,"last_contacts":self.last_contacts,
+                              "qualification":self.qualification,"qualification_result":self.recovery}
+        self.pub.publish(String(data=json.dumps(data,allow_nan=False)))
 
     def contact_publishers(self):
         deadline=time.monotonic()+30
@@ -201,7 +262,7 @@ def arm_and_settle(node,monitor,nominal,log):
         time.sleep(.025)
     raise RuntimeError("Arming interrupted")
 
-def hold_standing(node,stream,nominal,contact_check,reference):
+def hold_standing(node,stream,nominal,contact_check,reference,extra_guard=None):
     xyz,yaw=reference
     _,stamp=node.fresh_state()
     hold=HoldRecorder(motion_guard(stream),stamp,xyz,heading_ref=yaw,yaw_tolerance=.025)
@@ -211,7 +272,9 @@ def hold_standing(node,stream,nominal,contact_check,reference):
         if time.monotonic()>deadline:
             raise RuntimeError("Stationary hold timed out")
         q,stamp=node.fresh_state(hold.last_joint)
-        elapsed=hold.record(motion_guard(stream,hold.last),stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
+        sample=motion_guard(stream,hold.last)
+        if extra_guard is not None:extra_guard(sample)
+        elapsed=hold.record(sample,stamp,max(abs(q[n]-nominal[n]) for n in JOINTS))
         time.sleep(.05)
     contact_check(LEGS)
     held=native_pose(stream)
@@ -219,7 +282,7 @@ def hold_standing(node,stream,nominal,contact_check,reference):
         raise RuntimeError("Native world pose drifted during hold")
     return held,hold.summary()
 
-def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_start, gait, planned):
+def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_start, gait, planned, adaptive=None):
     profile=drive_profile(cmd.direction,gait)
     begin=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
     xyz0,rpy0,feet0,_,initial_joints=begin
@@ -230,8 +293,42 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
     records=[]; samples=[]; lifts=placements=0
     start_ns=motion_guard(stream).stamp_ns
     start_wall=time.monotonic()
-    for stage in stages:
-        err=run_stage(node,stream,stage,samples,n,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
+    trim=(0.,0.);prior=None
+    qualified=bool(adaptive and adaptive.qualification and not adaptive.qualification_done and cmd.direction=="forward")
+    adaptive_duration=0.
+    for base_stage in stages:
+        stage=base_stage
+        stage_info={}
+        imu_samples=[]
+        extra=None
+        if adaptive:
+            mode="hold_trim"
+            before=adaptive.adaptive_guard(motion_guard(stream),LEGS if base_stage.kind in ("shift","finish") else [l for l in LEGS if l!=base_stage.swing])
+            target=trim
+            if base_stage.kind=="shift":
+                # Positive fresh four-foot evidence before changing body trim.
+                contact_check(LEGS)
+                before=adaptive.adaptive_guard(motion_guard(stream))
+                if qualified and prior is None:
+                    target=QUALIFICATION_BIAS;mode="qualification_bias"
+                else:
+                    target=feedback_trim(trim,before.rpy[:2]);mode="feedback"
+            elif base_stage.kind=="finish":
+                contact_check(LEGS)
+                target=(0.,0.);mode="nominal_closure"
+            stage,plan=adapt_stage(g,m,base_stage,prior,nominal,trim,target)
+            required=LEGS if stage.kind in ("shift","finish") else [l for l in LEGS if l!=stage.swing]
+            adaptive.required_support=tuple(required)
+            adaptive.stage_label=stage.label
+            adaptive.trim=target
+            def extra(pose):
+                imu=adaptive.adaptive_guard(pose,required)
+                if not imu_samples or imu.stamp_ns>imu_samples[-1]["stamp_ns"]:
+                    imu_samples.append(dict(adaptive.imu_last))
+            stage_info={"kind":stage.kind,"feedback_mode":mode,"imu_before_rad":before.rpy[:2],**plan}
+            adaptive_duration+=stage.points[-1][0]
+            trim=target;prior=base_stage
+        err=run_stage(node,stream,stage,samples,n,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT,extra_guard=extra)
         support=[l for l in LEGS if l!=stage.swing] if stage.kind=="lift" else LEGS
         contact_check(support)
         xyz,rpy,feet,com,_=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
@@ -253,6 +350,16 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
                 raise RuntimeError(f"{stage.label}: insufficient projected placement {advance}")
             row["estimated_foot_advance_m"]=advance
             placements+=1
+        if adaptive:
+            adaptive.required_support=tuple(support)
+            after=adaptive.adaptive_guard(motion_guard(stream),support)
+            if not imu_samples:
+                raise RuntimeError("Adaptive stage lacks advancing IMU samples")
+            row.update(stage_info,imu_after_rad=after.rpy[:2],imu_after_stamp_ns=after.stamp_ns,
+                       action_imu_samples=imu_samples)
+            if stage.kind=="shift":
+                print(f"ADAPT: {stage.label}; {stage_info['feedback_mode']}; measured roll/pitch "
+                      f"{math.degrees(after.rpy[0]):+.2f}/{math.degrees(after.rpy[1]):+.2f} deg.",flush=True)
         records.append(row)
     end=observation(node,stream,g,m,radius=ARENA_RADIUS_M,yaw_limit=YAW_LIMIT)
     if lifts!=4 or placements!=4 or len(records)!=13:
@@ -263,6 +370,14 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
         metrics=turn_cycle_metrics(xyz0,rpy0[2],feet0,end[0],end[1],end[2],end[4],nominal,profile.turn_rad,profile.min_foot_m)
     else:
         metrics=linear_metrics(profile,begin,end,nominal)
+    adaptive_metrics={}
+    if adaptive:
+        adaptive_metrics={"adaptive_planned_cycle_s":adaptive_duration,"adaptive_feedback_updates":sum(r.get("feedback_mode")=="feedback" for r in records),
+                          "adaptive_min_planned_margin_m":min(r["planned_min_support_margin_m"] for r in records),
+                          "adaptive_max_joint_speed_rad_s":max(r["planned_peak_joint_rad_s"] for r in records),
+                          "adaptive_final_trim_rad":trim}
+        if qualified:
+            adaptive_metrics["qualification_result"]=qualification_metrics(records)
     native_end=native_pose(stream)
     nm=native_metrics(profile,native_start,native_end)
     sim_s=(motion_guard(stream).stamp_ns-start_ns)/1e9
@@ -278,13 +393,15 @@ def execute_cycle(node,stream,g,m,nominal,cmd,stages,n,contact_check,native_star
                        "start_xyz":native_start[0],"start_yaw_rad":native_start[1],
                        "finish_xyz":native_end[0],"finish_yaw_rad":native_end[1],
                        "sim_s":sim_s,"wall_s":time.monotonic()-start_wall,
-                       **metrics,**nm,"stages":records,"samples":samples}
+                       **metrics,**nm,**adaptive_metrics,"stages":records,"samples":samples}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",default="")
-    p.add_argument("--gait",choices=("crawl","compact"),default="compact")
+    p.add_argument("--gait",choices=("crawl","compact","adaptive"),default="compact")
+    p.add_argument("--qualification",choices=("true","false"),default="false")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
+    if args.qualification=="true" and args.gait!="adaptive":p.error("Qualification requires adaptive gait")
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the isolated RadScout teleop launch")
     parent=Path("log/radscout-teleop")
@@ -305,9 +422,9 @@ def main():
     metadata={}
     for motion,key in MOTION_PROFILES.items():
         profile=drive_profile(motion,args.gait)
-        base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad,compact=args.gait=="compact")
+        base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad,compact=args.gait in ("compact","adaptive"))
         for speed in SPEEDS:
-            stages,info=(compact_plan_for_speed if args.gait=="compact" else plan_for_speed)(base,nominal,speed)
+            stages,info=(compact_plan_for_speed if args.gait in ("compact","adaptive") else plan_for_speed)(base,nominal,speed)
             plans[motion,speed]=stages
             metadata[f"{motion}:{speed}"]={**info, "gait":args.gait,"planned_sway_m":plan_sway(stages),"signed_stride_m":profile.direction*profile.stride_m,
                                         "turn_deg":math.degrees(profile.turn_rad),
@@ -316,7 +433,7 @@ def main():
     (out/"plans.json").write_text(json.dumps(metadata,indent=2)+"\n")
     rclpy.init()
     gate=DriveGate()
-    monitor=Monitor(gate,args.gait)
+    monitor=Monitor(gate,args.gait,args.qualification=="true")
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -332,6 +449,7 @@ def main():
         node.move(nominal,"supported nominal pose")
         monitor.contact_publishers()
         verify_release_bridge(monitor)
+        if monitor.imu:monitor.wait_imu()
         gate.supported()
         print("SUPPORTED: waiting for Enable drive.",flush=True)
         while rclpy.ok() and gate.snapshot()["state"]=="SUPPORTED":
@@ -347,14 +465,22 @@ def main():
         if not nominal_start(xyz,rpy,err):
             raise RuntimeError("Settled pose changed before initial ground-contact verification")
         print(f"PASS: measured unsupported nominal stance: xyz={xyz}, rpy={rpy}, joint error={err:.4f} rad.",flush=True)
-        source=initial_contact_source(monitor.contacts,ground_contacts,time.monotonic())
+        if monitor.imu:
+            # Adaptive motion requires actual streaming contacts, not native
+            # endpoint-only fallback; absence cannot establish support.
+            monitor.contacts.wait(LEGS,time.monotonic(),timeout=12.)
+            source="ros_stream"
+            monitor.required_support=tuple(LEGS)
+        else:
+            source=initial_contact_source(monitor.contacts,ground_contacts,time.monotonic())
         def contact_check(legs):
             if source=="native_gazebo":
                 ground_contacts(legs)
             else:
                 monitor.contacts.wait(legs,time.monotonic())
+            monitor.last_contacts={"feet":list(legs),"stamp_ns":motion_guard(stream).stamp_ns}
         reference=native_pose(stream)
-        reference,summary=hold_standing(node,stream,nominal,contact_check,reference)
+        reference,summary=hold_standing(node,stream,nominal,contact_check,reference,extra_guard=monitor.adaptive_guard if monitor.imu else None)
         monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
         append("events.jsonl",{"event":"ready","contact_source":source,"hold":summary,"xyz":reference[0]})
         gate.ready()
@@ -363,6 +489,7 @@ def main():
         while rclpy.ok():
             sample=motion_guard(stream)
             state=gate.snapshot()["state"]
+            if monitor.imu: monitor.adaptive_guard(sample)
             if state in ("READY","STOPPED"):
                 if math.dist(sample.xyz,reference[0])>.015 or abs(angle_delta(sample.rpy[2],reference[1]))>.025:
                     raise RuntimeError("Body drifted during idle")
@@ -383,18 +510,23 @@ def main():
                     reference=current
                 monitor.executing_cycle=n
                 print(f"CYCLE {n}: {cmd.direction} {cmd.speed}",flush=True)
-                reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference,args.gait,metadata[f"{cmd.direction}:{cmd.speed}"])
+                reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference,args.gait,metadata[f"{cmd.direction}:{cmd.speed}"],adaptive=monitor if monitor.imu else None)
                 append("cycles.jsonl",row)
+                if "qualification_result" in row:
+                    monitor.recovery=row["qualification_result"]
+                    monitor.qualification_done=True
+                    print(f"PASS: measured walking posture recovery: {monitor.recovery['reduction_percent']:.1f}% reduction.",flush=True)
                 total_travel+=row.get("native_chord_m",row["native_advance_m"])
                 monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
                 monitor.metrics={"last_advance_m":row["native_advance_m"],"last_turn_deg":row["native_turn_deg"],
                                  "total_travel_m":total_travel,"last_cycle_sim_s":row["sim_s"],"verified_translation_mps":row["verified_translation_mps"],"measured_sway_m":row["measured_sway_m"],"max_sampled_roll_pitch_rad":row["max_sampled_roll_pitch_rad"]}
+                if monitor.imu: monitor.stage_label="Cycle complete"
                 gate.finish_cycle()
                 monitor.executing_cycle=None
                 print(f"PASS: cycle {n} {cmd.direction}; native advance={row['native_advance_m']*1000:.1f} mm; signed turn={row['native_turn_deg']:.2f} deg; {row['sim_s']:.2f} sim s; verified translation={row['verified_translation_mps']:.4f} m/s; sway={row['measured_sway_m']*1000:.1f} mm.",flush=True)
             elif gate.snapshot()["state"]=="HOLDING":
                 reason=gate.snapshot()["stop_reason"]
-                reference,summary=hold_standing(node,stream,nominal,contact_check,reference)
+                reference,summary=hold_standing(node,stream,nominal,contact_check,reference,extra_guard=monitor.adaptive_guard if monitor.imu else None)
                 monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
                 append("events.jsonl",{"event":"stopped","reason":reason,"cycles":gate.snapshot()["cycles"],"hold":summary,"xyz":reference[0],"yaw_rad":reference[1]})
                 gate.held()
@@ -410,7 +542,8 @@ def main():
             detail+=f"; z={last['xyz'][2]:.4f} m; max tilt={max(map(abs,last['rpy'])):.4f} rad; attempts={last['release_attempts']}"
         gate.fail(detail)
         (out/"failure.json").write_text(json.dumps({"reason":str(exc),"state":gate.snapshot(),"pose_stream":stream.diagnostics(),
-                                                   "last_arming_sample":last},indent=2)+"\n")
+                                                   "last_arming_sample":last,"last_verified_imu":monitor.imu_last,
+                                                   "required_support":monitor.required_support,"contact_states":monitor.contacts.snapshot()},indent=2)+"\n")
         print(f"FAIL: {detail}",flush=True)
         if released:
             try:
