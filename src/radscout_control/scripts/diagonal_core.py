@@ -10,6 +10,7 @@ PAIRS=(("fl","rr"),("fr","rl"))
 LIFT_M=.025
 FOOT_RADIUS_M=.028
 HOLD_S=.60
+SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original limits retained
 PLAN_LINE_LIMIT_M=.001
 MAX_BODY_SHIFT_M=.040
 MAX_JOINT_SPEED=.85
@@ -74,7 +75,7 @@ def plan_diagonal(g,m,nominal):
     for swing in PAIRS:
         support=tuple(l for l in LEGS if l not in swing)
         lifted={l:(p[0],p[1],p[2]+(LIFT_M if l in swing else 0.)) for l,p in feet0.items()}
-        for kind,target,duration in (("align",feet0,2.),("lift",lifted,1.5),("lower",feet0,1.5),("centre",feet0,2.)):
+        for kind,target,duration in (("align",feet0,2.),("lift",lifted,SWING_DURATION_S),("lower",feet0,SWING_DURATION_S),("centre",feet0,2.)):
             start_body,start_feet=body,feet
             end_body=centre if kind=="centre" else aligned_body(g,m,target,support)
             samples=[];line_errors=[];margins=[];peak=0.

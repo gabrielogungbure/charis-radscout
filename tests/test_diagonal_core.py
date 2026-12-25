@@ -6,7 +6,7 @@ import test_quasistatic_step as fixtures
 from leg_kinematics import JOINTS, LEGS
 from quasistatic_step import BODY_HEIGHT_M, add, com_body
 from diagonal_core import (PAIRS, LIFT_M, PLAN_LINE_LIMIT_M, MAX_JOINT_SPEED,
-                           HOLD_S, plan_diagonal, lift_evidence, LiftWindow, line_coordinates)
+                           HOLD_S, SWING_DURATION_S, plan_diagonal, lift_evidence, LiftWindow, line_coordinates)
 
 
 class DiagonalTests(unittest.TestCase):
@@ -34,6 +34,7 @@ class DiagonalTests(unittest.TestCase):
             self.assertLessEqual(stage.peak_joint_rad_s,MAX_JOINT_SPEED)
             if stage.kind in ("lift","lower"):
                 self.assertLess(stage.max_line_error_m,PLAN_LINE_LIMIT_M)
+                self.assertEqual(stage.points[-1][0],SWING_DURATION_S)
             else:
                 self.assertGreaterEqual(stage.min_four_foot_margin_m,.025)
             for t,q in stage.points:

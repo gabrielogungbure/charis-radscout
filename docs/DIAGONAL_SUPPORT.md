@@ -1,8 +1,10 @@
-# v0.5.5 — Unsupported diagonal support qualification
+# v0.5.6 — Unsupported diagonal support qualification
 
 The owner confirmed v0.5.4 adaptive walking in Gazebo, including the controlled posture-bias trial (88.8% measured tilt reduction on the reported screen). Both v0.5.4 live CI workflows passed.
 
-This new isolated trial is the next gate toward trotting. It does **not** command forward travel, dynamic locomotion, or change the existing adaptive teleoperation gait. A diagonal pair of feet forms a line rather than a two-dimensional support polygon; its stability cannot be established by a positive quasi-static triangle margin. This experiment centres the estimated COM on that line, uses slow, small lift commands, and measures whether the simulated robot remains upright. The IMU supervises the attempt; it is not a continuous dynamic balance controller.
+v0.5.5 failed both owner and CI trials: FL+RR measured clearance diverged (owner 40.9/8.7 mm, CI 38.7/11.1 mm) as tilt and angular rate grew around the support line. v0.5.6 reduces the planned rise/lower time from 1.5 s to 0.65 s each to limit time exposed to this unstable support state; all acceptance tolerances, including the measured 0.60 s hold, remain unchanged. No new dynamic controller is claimed. Failed hold observations now retain the measured joints and reconstructed feet/COM.
+
+This isolated trial is the next gate toward trotting. It does **not** command forward travel, dynamic locomotion, or change the existing adaptive teleoperation gait. A diagonal pair of feet forms a line rather than a two-dimensional support polygon; its stability cannot be established by a positive quasi-static triangle margin. This experiment centres the estimated COM on that line, uses slow, small lift commands, and measures whether the simulated robot remains upright. The IMU supervises the attempt; it is not a continuous dynamic balance controller.
 
 ## Gazebo GUI owner test
 

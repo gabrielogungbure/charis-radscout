@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.6 — Diagonal support timing correction (development)
+
+- v0.5.5 failed owner and CI clearance gates (8.7 and 11.1 mm for the lower lifted foot); IMU trace shows growing angular velocity around the diagonal.
+- Shorten each rise/lower to 0.65 s within the same 0.85 rad/s joint-rate bound, retaining the original 0.60 s measured hold and all clearance, contact, tilt and recovery criteria. This limits exposure, not a dynamic balance controller.
+- Retain the first failing hold sample with measured geometry and contacts. Live requalification required.
+
 ## v0.5.5 — Unsupported diagonal support qualification (development)
 
 - Owner confirmed v0.5.4 adaptive walking; both previous live CI workflows passed.

@@ -20,7 +20,7 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S
 
 
 class DiagonalMonitor(BalanceMonitor):
@@ -46,7 +46,7 @@ def trial(args):
            "max_planned_line_error_m":s.max_line_error_m,"min_four_foot_margin_m":s.min_four_foot_margin_m,
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
-    print("PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift.",flush=True)
+    print(f"PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift; {SWING_DURATION_S:.2f} s rise/lower.",flush=True)
     rclpy.init()
     monitor=DiagonalMonitor()
     executor=SingleThreadedExecutor()
@@ -123,7 +123,15 @@ def trial(args):
                     raise RuntimeError("Unsynchronised diagonal pose and measured joints")
                 feet={l:world_point(g[l].forward([q[n] for n in g[l].names]),pose.xyz,pose.rpy) for l in LEGS}
                 com=world_point(com_body(g,m,q),pose.xyz,pose.rpy)
-                evidence=lift_evidence(stage,feet,com,foot_reference,monitor.contacts.snapshot(),imu.rpy,imu.gyro)
+                status=monitor.contacts.snapshot()
+                try:
+                    evidence=lift_evidence(stage,feet,com,foot_reference,status,imu.rpy,imu.gyro)
+                except RuntimeError as exc:
+                    log("lifts.jsonl",{"stamp_ns":pose.stamp_ns,"status":"fail","reason":str(exc),
+                        "pair":stage.swing,"xyz":pose.xyz,"imu_rpy":imu.rpy,"gyro_rad_s":imu.gyro,
+                        "joint_stamp_ns":joint_stamp,"imu_stamp_ns":imu.stamp_ns,"measured_joints":q,
+                        "estimated_feet_m":feet,"estimated_com_m":com,"contacts":status})
+                    raise
                 error=max(abs(q[n]-v) for n,v in zip(JOINTS,stage.points[-1][1]))
                 if error>.08:
                     raise RuntimeError("Paired lift joint tracking error")

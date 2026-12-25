@@ -8,6 +8,8 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
+**v0.5.6 development — diagonal support timing correction.** v0.5.5 failed actual diagonal clearance in both owner and CI tests. Shorten rise/lower without weakening hold, contact or clearance criteria; live requalification required.
+
 **v0.5.5 development — unsupported diagonal support.** Owner confirmed v0.5.4 adaptive walking and both live workflows passed. The [diagonal support qualification](docs/DIAGONAL_SUPPORT.md) tests small unsupported alternating diagonal lifts, with estimated COM alignment and measured IMU/contact/clearance checks, followed by four-foot recovery. This is deliberately stationary, not a translating trot; the existing adaptive gait is unchanged. 153 offline tests pass; new live verification pending.
 
 **v0.5.4 development — adaptive quasi-static locomotion.** The owner confirmed v0.5.3 unsupported posture recovery, and both v0.5.3 live CI workflows passed. The [adaptive walking checkpoint](docs/ADAPTIVE_WALKING.md) integrates IMU-driven attitude trim at four-foot gait boundaries, supervised support contact, measured recovery from an optional commanded posture bias, and live attitude/contact telemetry. The compact and crawl modes remain available. All 147 offline tests passed at that checkpoint; both live Gazebo CI workflows and the owner trial subsequently passed. No unsupported dynamic trot is claimed.

@@ -1,7 +1,7 @@
 name: RadScout IMU posture recovery
 on:
   push:
-    branches: [main, 'feat/v0.5.3-balance-feedback', 'feat/v0.5.4-adaptive-walking', 'feat/v0.5.5-diagonal-support']
+    branches: [main, 'feat/v0.5.3-balance-feedback', 'feat/v0.5.4-adaptive-walking', 'feat/v0.5.5-diagonal-support', 'feat/v0.5.6-diagonal-timing']
     paths:
       - 'src/**'
       - 'scripts/check_balance.sh'
