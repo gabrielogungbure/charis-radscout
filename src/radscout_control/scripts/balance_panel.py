@@ -69,13 +69,15 @@ def main():
         live=data.get("live")
         fresh=bool(data) and time.monotonic()-node.received<=1.5
         state.set(data.get("phase","Waiting for explicit balance test"))
-        diagonal=data.get("scope")=="diagonal"
-        heading.set("RadScout diagonal support" if diagonal else "RadScout posture feedback")
+        forward=data.get("scope")=="diagonal_forward"
+        diagonal=data.get("scope")=="diagonal" or forward
+        heading.set("RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
         root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
-        scope.set("Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
+        scope.set("Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
-        command.set("Stationary paired lift · no forward target" if diagonal else (
+        xyz=(live or data.get("sample") or {}).get("xyz")
+        command.set((f"World X: {xyz[0]*1000:+.1f} mm · planned travel: 20 mm" if xyz else "Planned travel: 20 mm") if forward else "Stationary paired lift · no forward target" if diagonal else (
             "Commanded roll/pitch: "+ " / ".join(f"{math.degrees(a):+.2f}°" for a in data["command_rad"]) if data.get("command_rad") else "Commanded roll/pitch: —"))
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")

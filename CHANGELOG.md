@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.8 — Unsupported forward diagonal step (development)
+
+- Owner accepted v0.5.7; all three previous CI workflows passed.
+- Add a distinct single-cycle 20 mm forward diagonal trial, 25 mm planned lift, measured 0.20 s transient support and four-foot recovery after both pairs.
+- Require both swing feet to independently advance and measure native model translation, four final foot advances and ten-second standing. Preserve stationary transient and earlier adaptive gait.
+- 157 offline tests. New live acceptance pending; no continuous trot or sustained two-leg balance claim.
+
 ## v0.5.7 — Separate transient diagonal transfer qualification
 
 - v0.5.6 still failed the 0.60 s sustained hold in live CI (10.4 mm clearance on rear-right). Retain that checker and failure as an unresolved target.

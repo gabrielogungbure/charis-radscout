@@ -10,6 +10,7 @@ PAIRS=(("fl","rr"),("fr","rl"))
 LIFT_M=.025
 FOOT_RADIUS_M=.028
 HOLD_S=.60
+FORWARD_STEP_M=.020
 PULSE_S=.20  # distinct transient qualification, not the sustained hold
 SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original limits retained
 PLAN_LINE_LIMIT_M=.001
@@ -35,16 +36,16 @@ def line_coordinates(point,a,b):
     return (dx*py-dy*px)/length,(px*dx+py*dy)/(length*length),(-dy/length,dx/length)
 
 
-def aligned_body(g,m,feet,support):
+def aligned_body(g,m,feet,support,reference=(0.,0.,BODY_HEIGHT_M)):
     """Solve a small COM-centering translation using both support foot centres."""
     if tuple(support) not in PAIRS:
         raise ValueError("Expected opposite diagonal support pair")
-    body=(0.,0.,BODY_HEIGHT_M)
+    body=reference
     for _ in range(30):
         q={n:v for l in LEGS for n,v in zip(g[l].names,g[l].inverse(sub(feet[l],body)))}
         d,u,normal=line_coordinates(add(body,com_body(g,m,q)),*(feet[l] for l in support))
         if abs(d)<1e-7:
-            if not .20<=u<=.80 or math.hypot(*body[:2])>MAX_BODY_SHIFT_M:
+            if not .20<=u<=.80 or math.dist(body[:2],reference[:2])>MAX_BODY_SHIFT_M:
                 raise ValueError("COM alignment outside segment/body translation envelope")
             return body
         body=(body[0]-d*normal[0],body[1]-d*normal[1],BODY_HEIGHT_M)
@@ -65,25 +66,31 @@ class DiagonalStage:
     peak_joint_rad_s:float
 
 
-def plan_diagonal(g,m,nominal):
-    """One bounded lift of each diagonal, with four-foot recovery between."""
+def plan_diagonal(g,m,nominal,step_m=0.):
+    """One bounded lift/step per diagonal; four-foot recovery between pairs."""
+    if step_m not in (0.,FORWARD_STEP_M):
+        raise ValueError("Only stationary or 20 mm forward diagonal qualification supported")
     centre=(0.,0.,BODY_HEIGHT_M)
     feet0={l:add(centre,g[l].forward([nominal[n] for n in g[l].names])) for l in LEGS}
     if any(abs(p[2]-FOOT_RADIUS_M)>.001 for p in feet0.values()):
         raise ValueError("Nominal feet not on expected flat floor")
     body,feet,q0=centre,feet0,tuple(nominal[n] for n in JOINTS)
     result=[]
-    for swing in PAIRS:
+    for index,swing in enumerate(PAIRS):
         support=tuple(l for l in LEGS if l not in swing)
-        lifted={l:(p[0],p[1],p[2]+(LIFT_M if l in swing else 0.)) for l,p in feet0.items()}
-        for kind,target,duration in (("align",feet0,2.),("lift",lifted,SWING_DURATION_S),("lower",feet0,SWING_DURATION_S),("centre",feet0,2.)):
+        current=dict(feet)
+        start_centre=(index*step_m/2,0.,BODY_HEIGHT_M)
+        finish_centre=((index+1)*step_m/2,0.,BODY_HEIGHT_M)
+        placed={l:(p[0]+(step_m if l in swing else 0.),p[1],p[2]) for l,p in current.items()}
+        lifted={l:(p[0],p[1],p[2]+(LIFT_M if l in swing else 0.)) for l,p in placed.items()}
+        for kind,target,duration in (("align",current,2.),("lift",lifted,SWING_DURATION_S),("lower",placed,SWING_DURATION_S),("centre",placed,2.)):
             start_body,start_feet=body,feet
-            end_body=centre if kind=="centre" else aligned_body(g,m,target,support)
+            end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,start_centre)
             samples=[];line_errors=[];margins=[];peak=0.
             for i in range(1,round(duration/.05)+1):
                 u=smoothstep(i/round(duration/.05))
                 feet={l:add(start_feet[l],tuple(u*v for v in sub(target[l],start_feet[l]))) for l in LEGS}
-                body=(aligned_body(g,m,feet,support) if kind in ("lift","lower") else
+                body=(aligned_body(g,m,feet,support,start_centre) if kind in ("lift","lower") else
                       add(start_body,tuple(u*v for v in sub(end_body,start_body))))
                 q=tuple(v for l in LEGS for v in g[l].inverse(sub(feet[l],body)))
                 rates=[abs(a-b)/.05 for a,b in zip(q,q0)]
@@ -155,3 +162,34 @@ class LiftWindow:
                 "min_clearance_m":min(v for r in self.rows for v in r["clearance_m"].values()),
                 "max_com_line_error_m":max(r["com_line_error_m"] for r in self.rows),
                 "max_support_drift_m":max(r["support_foot_drift_m"] for r in self.rows)}
+
+
+def forward_placement(stage,feet,reference):
+    """Actual-pose + measured-joint reconstructed placement, not planned motion."""
+    if stage.kind!="lower" or tuple(stage.swing) not in PAIRS or set(stage.support)!=set(LEGS)-set(stage.swing):
+        raise ValueError("Not a diagonal placement stage")
+    if set(feet)!=set(LEGS) or set(reference)!=set(LEGS) or any(
+        len(p)!=3 or not all(map(math.isfinite,p)) for p in (*feet.values(),*reference.values())):
+        raise RuntimeError("Invalid measured placement geometry")
+    advances={l:feet[l][0]-reference[l][0] for l in stage.swing}
+    lateral={l:abs(feet[l][1]-reference[l][1]) for l in stage.swing}
+    drift=max(math.dist(feet[l],reference[l]) for l in stage.support)
+    if any(not .012<=v<=.035 for v in advances.values()):
+        raise RuntimeError(f"Both swing feet must actually advance 12–35 mm: {advances}")
+    if max(lateral.values())>.012 or drift>.012:
+        raise RuntimeError(f"Lateral placement/support drift exceeded 12 mm: {lateral}, {drift:.4f} m")
+    if any(abs(p[2]-FOOT_RADIUS_M)>.012 for p in feet.values()):
+        raise RuntimeError("Estimated foot height outside floor tolerance at placement")
+    return {"advance_m":advances,"lateral_m":lateral,"support_drift_m":drift}
+
+
+def forward_world_result(start,finish):
+    """Native Gazebo stationary model pose endpoints, already cross-checked."""
+    a,yaw_a=start;b,yaw_b=finish
+    if len(a)!=3 or len(b)!=3 or not all(map(math.isfinite,(*a,*b,yaw_a,yaw_b))):
+        raise RuntimeError("Invalid native forward endpoint")
+    dx,dy,dz=sub(b,a)
+    yaw=math.atan2(math.sin(yaw_b-yaw_a),math.cos(yaw_b-yaw_a))
+    if not .012<=dx<=.035 or abs(dy)>.012 or abs(dz)>.015 or abs(yaw)>.035:
+        raise RuntimeError(f"Native forward displacement outside acceptance: dx={dx:.4f}, dy={dy:.4f}, dz={dz:.4f}, yaw={yaw:.4f}")
+    return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw}
