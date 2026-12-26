@@ -1,7 +1,7 @@
 """Repeated-diagonal evidence rejects incomplete and discontinuous world motion."""
 import unittest
 import test_quasistatic_step as fixtures
-from diagonal_core import plan_diagonal, FORWARD_STEP_M, REPEATED_RISE_S, REPEATED_LOWER_S, MAX_JOINT_SPEED, PLAN_LINE_LIMIT_M
+from diagonal_core import plan_diagonal, FORWARD_STEP_M, REPEATED_RISE_S, REPEATED_LOWER_S, MAX_JOINT_SPEED, PLAN_LINE_LIMIT_M, REPEATED_LIFT_M, LIFT_M, MIN_CLEARANCE_M
 from diagonal_core import repeated_forward_result, REPEATED_CYCLES
 
 
@@ -24,9 +24,15 @@ class RepeatedDiagonalTests(unittest.TestCase):
         base=plan_diagonal(f.g,f.m,f.nominal,FORWARD_STEP_M)
         faster=plan_diagonal(f.g,f.m,f.nominal,FORWARD_STEP_M,repeated=True)
         for old,new in zip(base,faster):
-            self.assertEqual(old.feet,new.feet)
-            self.assertEqual(old.body,new.body)
-            self.assertEqual(old.points[-1][1],new.points[-1][1])
+            if new.kind=="lift":
+                for leg,foot in new.feet.items():
+                    self.assertEqual(foot[:2],old.feet[leg][:2])
+                    self.assertAlmostEqual(foot[2]-old.feet[leg][2],REPEATED_LIFT_M-LIFT_M if leg in new.swing else 0.)
+                self.assertGreater(REPEATED_LIFT_M,MIN_CLEARANCE_M)
+            else:
+                self.assertEqual(old.feet,new.feet)
+                self.assertEqual(old.body,new.body)
+                self.assertEqual(old.points[-1][1],new.points[-1][1])
             self.assertLessEqual(new.peak_joint_rad_s,MAX_JOINT_SPEED)
             if new.kind in ("lift","lower"):
                 self.assertLessEqual(new.max_line_error_m,PLAN_LINE_LIMIT_M)

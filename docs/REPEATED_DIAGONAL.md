@@ -2,9 +2,11 @@
 
 The owner accepted v0.5.8 and all four live workflows passed. This checkpoint repeats the same validated 20 mm forward cycle three times, releasing the initial support only once. The 60 mm nominal travel is deliberately small. All six paired lifts and placements retain the prior transient support and four-foot recovery checks. There is no reset, repositioning, or direct body-motion command between cycles.
 
-## Timing revision
+## Landing revision
 
-The first repeated CI candidate failed during FR+RL lowering in cycle 1: measured body translation exceeded the unchanged 50 mm local guard. The revised repeated-only plan uses 0.55 s rise and 0.50 s lower, reducing exposure to diagonal support without changing foot endpoints, contact requirements, 0.20 s clearance hold or the 0.85 rad/s sampled joint-rate cap. The prior single-cycle and stationary timings remain unchanged. Revised live verification is required.
+The first repeated CI candidate failed during FR+RL lowering in cycle 1: measured body translation exceeded the unchanged 50 mm local guard. The second candidate shortened the rise/lower to 0.55/0.50 s and passed all five live CI workflows (68 mm forward, 2.4 mm lateral drift). The owner's GUI trial still failed the same guard during the second pair's landing. The earlier CI traces showed the body already near 40 mm from cycle origin at the second lift, leaving limited margin for the landing transient.
+
+The revised repeated-only plan targets 20 mm lift instead of 25 mm, 0.50 s rise and 0.40 s lower to reduce exposure to two-foot support and earlier floor contact. Preserve 20 mm planned forward placement, 12–45 mm measured clearance, 0.20 s measured hold, and all motion, contact and joint-rate bounds. The previous single-cycle and stationary timings remain unchanged. The failure report records the rejected pose and its cycle-local movement, not just the last verified sample. Three independent headless trials must pass; owner GUI acceptance is still required.
 
 ## Owner GUI test
 
@@ -42,5 +44,5 @@ Evidence is saved in `log/radscout-diagonal-repeated/run-*/`, including measured
 - Each native model displacement must be 12–35 mm forward, lateral displacement ≤12 mm, height change ≤15 mm, yaw change ≤0.035 rad. Require all four reconstructed feet to advance independently.
 - Compare cumulative native displacement from the original pose: 36–105 mm forward, lateral drift ≤20 mm, height change ≤15 mm, yaw change ≤0.065 rad. Require contiguous cycle evidence and all four estimated final foot advances in the same forward range.
 - Final standing endpoint must remain within 6 mm and 0.015 rad heading of the last cycle endpoint. The absolute arena is 150 mm; the cycle-local body guard is unchanged.
-- The geometric planner and controller are unchanged: no geometry, contact, dynamics, or torque-control upgrade. This is bounded, discrete diagonal stepping with recovery pauses, not continuous trotting, sustained two-leg balance or a high-speed gait.
-- The dedicated workflow runs the ROS package validation, build, offline tests, and headless Gazebo trial. Earlier single-cycle, transient, balance and teleoperation tests remain regression gates.
+- The controller, horizontal placement and COM alignment method are unchanged: no geometry, contact, dynamics, or torque-control upgrade. This is bounded, discrete diagonal stepping with recovery pauses, not continuous trotting, sustained two-leg balance or a high-speed gait.
+- The dedicated workflow runs the ROS package validation, build, offline tests, and three independent headless Gazebo trials. Earlier single-cycle, transient, balance and teleoperation tests remain regression gates.

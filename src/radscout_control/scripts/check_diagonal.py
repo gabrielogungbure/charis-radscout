@@ -20,7 +20,7 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M
 
 
 class DiagonalMonitor(BalanceMonitor):
@@ -57,7 +57,7 @@ def trial(args,transient=False,forward=False,cycles=1):
            "max_planned_line_error_m":s.max_line_error_m,"min_four_foot_margin_m":s.min_four_foot_margin_m,
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
-    print(f"PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
+    print(f"PASS: validated eight stages, centred COM on each diagonal support segment; {(REPEATED_LIFT_M if repeated else LIFT_M)*1000:.0f} mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
     if repeated:
         print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once.",flush=True)
         (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"relative_cycle":plan},indent=2)+"\n")
@@ -73,6 +73,7 @@ def trial(args,transient=False,forward=False,cycles=1):
     stream=monitor.buffer
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
+    rejected_pose=None
     try:
         monitor.wait_sensor()
         node.verify_controllers()
@@ -87,11 +88,18 @@ def trial(args,transient=False,forward=False,cycles=1):
         monitor.contact_source="ros_stream"
 
         def check_pose(pose,legs):
-            imu=monitor.guard_sample(pose)
-            if max(map(abs,imu.rpy[:2]))>.12:
-                raise RuntimeError("Body attitude exceeded diagonal motion limit")
-            monitor.contacts.guard_support(legs)
-            return imu
+            nonlocal rejected_pose
+            try:
+                imu=monitor.guard_sample(pose)
+                if max(map(abs,imu.rpy[:2]))>.12:
+                    raise RuntimeError("Body attitude exceeded diagonal motion limit")
+                monitor.contacts.guard_support(legs)
+                return imu
+            except RuntimeError:
+                rejected_pose={"stamp_ns":pose.stamp_ns,"xyz":pose.xyz,"rpy":pose.rpy,
+                    "reference_xyz":monitor.reference,"cycle_local_xy_m":math.dist(pose.xyz[:2],monitor.reference[:2]) if monitor.reference else None,
+                    "contacts":monitor.contacts.snapshot()}
+                raise
 
         def contacts(legs=LEGS):
             monitor.contacts.wait(legs,time.monotonic())
@@ -305,10 +313,11 @@ def trial(args,transient=False,forward=False,cycles=1):
         time.sleep(.6)
         return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
+        failed_phase=monitor.phase
         monitor.phase="FAILED — "+str(exc)
         monitor.publish()
         (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),
-            "last_sample":monitor.latest,"contacts":monitor.contacts.snapshot(),"pose_stream":stream.diagnostics()},indent=2)+"\n")
+            "phase":failed_phase,"last_sample":monitor.latest,"rejected_pose":rejected_pose,"contacts":monitor.contacts.snapshot(),"pose_stream":stream.diagnostics()},indent=2)+"\n")
         print(f"FAIL: {exc}",flush=True)
         if released:pause()
         return 1
