@@ -38,6 +38,7 @@ STATUS_TOPIC="/radscout/balance/status"
 class BalanceMonitor(PoseSubscriber):
     scope="posture"
     arena_radius=.075
+    translation_limit_m=.050
 
     def __init__(self):
         super().__init__()
@@ -112,7 +113,7 @@ class BalanceMonitor(PoseSubscriber):
         imu=self.imu.checked(pose)
         if not .33<=pose.xyz[2]<=.39 or abs(pose.rpy[2])>.08 or math.hypot(*pose.xyz[:2])>self.arena_radius:
             raise RuntimeError("Body height, translation or heading outside posture guard")
-        if self.reference is not None and math.dist(pose.xyz[:2],self.reference[:2])>.05:
+        if self.reference is not None and math.dist(pose.xyz[:2],self.reference[:2])>self.translation_limit_m:
             raise RuntimeError("Translation exceeded stationary posture bound")
         self.latest={"stamp_ns":imu.stamp_ns,"imu_rpy":imu.rpy,"odom_rpy":pose.rpy,
                      "gyro_rad_s":imu.gyro,"acceleration_m_s2":imu.acceleration,"xyz":pose.xyz}

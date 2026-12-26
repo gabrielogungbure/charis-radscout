@@ -35,5 +35,6 @@ Use the [verification plan](VERIFICATION.md) to record evidence and [development
 - v0.5.7: transient diagonal lifts passed owner and CI; sustained 0.60 s diagonal standing remains unqualified.
 - v0.5.8: one forward diagonal cycle with both foot-pair placements and independently verified net translation (owner and CI accepted).
 - v0.5.9: three consecutive forward diagonal cycles, independently verified cycle and cumulative translation, final standing, same 20 mm stride and transient hold (all five CI workflows and owner GUI accepted, including clean shutdown).
-- v0.6.0: faster four-foot recovery, 0.85 s instead of 2 s, retaining the qualified 2 s pre-lift alignment and paired lifts/placements; compare measured active cycle time/speed to v0.5.9 (live qualification pending).
+- v0.6.0: faster four-foot recovery, 0.85 s instead of 2 s, retaining the qualified 2 s pre-lift alignment and paired lifts/placements; compare measured active cycle time/speed to v0.5.9 (all six CI workflows and final owner GUI accepted).
+- v0.6.1: 25 mm wide diagonal stride with retained faster phase times, derived cycle envelope and stricter measured forward progress; live qualification pending.
 - Next: qualify longer/faster diagonal motion with measured stability; only progress to continuous dynamic trot after repeatability and control improvements.

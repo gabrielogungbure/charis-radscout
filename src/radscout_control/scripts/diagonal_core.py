@@ -14,6 +14,14 @@ LIFT_M=.025
 FOOT_RADIUS_M=.028
 HOLD_S=.60
 FORWARD_STEP_M=.020
+WIDE_STEP_M=.025
+# Shift the wide second-pair projection seed along the support segment rearward.
+WIDE_SECOND_PAIR_SEED_BACK_M=.010
+STANDARD_CYCLE_TRANSLATION_M=.050
+MAX_WIDE_CYCLE_TRANSLATION_M=.055
+WIDE_MIN_PAIR_ADVANCE_M=.020
+WIDE_MIN_CYCLE_ADVANCE_M=.022
+WIDE_MIN_TOTAL_ADVANCE_M=.075
 PULSE_S=.20  # distinct transient qualification, not the sustained hold
 SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original limits retained
 REPEATED_LIFT_M=.020
@@ -77,14 +85,17 @@ class DiagonalStage:
     max_line_error_m:float|None
     min_four_foot_margin_m:float|None
     peak_joint_rad_s:float
+    peak_body_xy_m:float
 
 
 def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
     """One bounded lift/step per diagonal; four-foot recovery between pairs."""
-    if step_m not in (0.,FORWARD_STEP_M):
-        raise ValueError("Only stationary or 20 mm forward diagonal qualification supported")
-    if repeated and step_m!=FORWARD_STEP_M:
+    if step_m not in (0.,FORWARD_STEP_M,WIDE_STEP_M):
+        raise ValueError("Only stationary, 20 mm standard or 25 mm wide forward diagonal qualification supported")
+    if repeated and step_m not in (FORWARD_STEP_M,WIDE_STEP_M):
         raise ValueError("Repeated timing is forward-only")
+    if step_m==WIDE_STEP_M and not (repeated and fast):
+        raise ValueError("Wide diagonal plan requires repeated faster recovery")
     if fast and not repeated:
         raise ValueError("Fast transfer timing is restricted to the repeated forward trial")
     recovery=FAST_RECOVERY_S if fast else BASE_TRANSFER_S
@@ -102,17 +113,20 @@ def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
         current=dict(feet)
         start_centre=(index*step_m/2,0.,BODY_HEIGHT_M)
         finish_centre=((index+1)*step_m/2,0.,BODY_HEIGHT_M)
+        align_reference=(start_centre[0]-WIDE_SECOND_PAIR_SEED_BACK_M,0.,BODY_HEIGHT_M) if step_m==WIDE_STEP_M and index==1 else start_centre
         placed={l:(p[0]+(step_m if l in swing else 0.),p[1],p[2]) for l,p in current.items()}
         lifted={l:(p[0],p[1],p[2]+(lift_height if l in swing else 0.)) for l,p in placed.items()}
         for kind,target,duration in (("align",current,BASE_TRANSFER_S),("lift",lifted,rise),("lower",placed,lower),("centre",placed,recovery)):
             start_body,start_feet=body,feet
-            end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,start_centre)
+            end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,align_reference)
             samples=[];line_errors=[];margins=[];peak=0.
+            peak_body=math.hypot(*start_body[:2])
             for i in range(1,round(duration/.05)+1):
                 u=smoothstep(i/round(duration/.05))
                 feet={l:add(start_feet[l],tuple(u*v for v in sub(target[l],start_feet[l]))) for l in LEGS}
-                body=(aligned_body(g,m,feet,support,start_centre) if kind in ("lift","lower") else
+                body=(aligned_body(g,m,feet,support,align_reference) if kind in ("lift","lower") else
                       add(start_body,tuple(u*v for v in sub(end_body,start_body))))
+                peak_body=max(peak_body,math.hypot(*body[:2]))
                 q=tuple(v for l in LEGS for v in g[l].inverse(sub(feet[l],body)))
                 rates=[abs(a-b)/.05 for a,b in zip(q,q0)]
                 if any(r>min(MAX_JOINT_SPEED,lim) for r,lim in zip(rates,[v for l in LEGS for v in g[l].velocities])):
@@ -130,10 +144,28 @@ def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
                         raise ValueError("Insufficient planned four-foot support margin")
                 samples.append((round(i*.05,6),q));q0=q
             result.append(DiagonalStage(f"{'+'.join(swing).upper()} {kind}",kind,swing,support,body,dict(feet),
-                         tuple(samples),max(line_errors) if line_errors else None,min(margins) if margins else None,peak))
+                         tuple(samples),max(line_errors) if line_errors else None,min(margins) if margins else None,peak,peak_body))
     if math.dist(q0,tuple(nominal[n] for n in JOINTS))>1e-8:
         raise ValueError("Diagonal plan does not return to nominal stance")
     return result
+
+
+def wide_motion_envelope(standard,wide):
+    """Retain the standard planned-excursion residual, not a fixed standing radius.
+
+    Wide-only limit is determined before release by sampled planned motion.
+    No increase in error allowance; absolute adjustment capped at five mm.
+    """
+    if [s.label for s in standard]!=[s.label for s in wide] or len(wide)!=8:
+        raise ValueError("Incompatible plans for wide motion envelope")
+    base=max(s.peak_body_xy_m for s in standard)
+    peak=max(s.peak_body_xy_m for s in wide)
+    residual=STANDARD_CYCLE_TRANSLATION_M-base
+    limit=peak+residual
+    if not 0<residual or not STANDARD_CYCLE_TRANSLATION_M<=limit<=MAX_WIDE_CYCLE_TRANSLATION_M:
+        raise ValueError("Wide planned body excursion outside the bounded envelope")
+    return {"standard_planned_peak_xy_m":base,"wide_planned_peak_xy_m":peak,
+            "planned_residual_allowance_m":residual,"cycle_translation_limit_m":limit}
 
 
 def lift_evidence(stage,feet,com,reference,contacts,rpy,gyro):
@@ -247,6 +279,25 @@ def repeated_forward_result(start,finish,cycles):
         raise RuntimeError(f"Cumulative native forward motion outside limits: dx={dx:.4f}, dy={dy:.4f}, yaw={yaw:.4f}")
     return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw,
             "sum_cycle_advance_m":total,"completed_cycles":len(cycles)}
+
+def wide_travel_result(world,cycles,placements,final_advances):
+    """A wider stride must actually cover the larger course, not just move the legs."""
+    if len(cycles)!=REPEATED_CYCLES or world["native_forward_m"]<WIDE_MIN_TOTAL_ADVANCE_M:
+        raise RuntimeError("Wide trial requires three cycles and at least 75 mm native travel")
+    for row in cycles:
+        advances=row["estimated_foot_advances_m"]
+        dx=forward_world_result(row["native_start"],row["native_finish"])["native_forward_m"]
+        if dx<WIDE_MIN_CYCLE_ADVANCE_M or set(advances)!=set(LEGS) or any(not WIDE_MIN_PAIR_ADVANCE_M<=v<=.035 for v in advances.values()):
+            raise RuntimeError("Wide cycle lacks measured body or four-foot advance")
+    if [(r["cycle"],tuple(r["pair"])) for r in placements]!=[(i,p) for i in range(1,REPEATED_CYCLES+1) for p in PAIRS]:
+        raise RuntimeError("Wide trial lacks the six paired placements")
+    if any(set(r["advance_m"])!=set(r["pair"]) or any(not WIDE_MIN_PAIR_ADVANCE_M<=v<=.035 for v in r["advance_m"].values()) for r in placements):
+        raise RuntimeError("Wide pair placement advance below 20 mm")
+    if set(final_advances)!=set(LEGS) or any(not WIDE_MIN_PAIR_ADVANCE_M*REPEATED_CYCLES<=v<=.035*REPEATED_CYCLES for v in final_advances.values()):
+        raise RuntimeError("Wide trial final four-foot advance below bound")
+    return {"wide_stride_m":WIDE_STEP_M,"planned_travel_m":REPEATED_CYCLES*WIDE_STEP_M,
+            "minimum_required_native_travel_m":WIDE_MIN_TOTAL_ADVANCE_M}
+
 
 def measured_timing(cycles, *, recovery_s):
     """Sum verified, contiguous native cycle measurements, not commands."""

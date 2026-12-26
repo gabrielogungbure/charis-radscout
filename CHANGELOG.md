@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.6.0 — Faster four-foot transfers (development)
+## v0.6.1 — Wider diagonal strides (development)
+
+- Owner accepted final v0.6.0 GUI qualification with 68.5 mm native advance, 2.4 mm lateral drift, 30.90 active simulated seconds and 2.22 mm/s; 18.3% shorter duration and 23.1% speed gain versus the matched standard trial. All six CI workflows passed.
+- Add distinct 25 mm diagonal stride (three cycles, planned 75 mm) with identical faster-profile phase timings, lift height, joint-rate, contact, IMU, support margin, native pose, foot lateral drift and standing gates. Reposition the projection seed for the second pair 10 mm rearward to reduce the wider plan's cycle-local peak excursion while keeping the COM on the planned support segment. Derive a wide-only radial cycle bound from the increase in sampled planned excursion (about 3.9 mm over the previous 50 mm), retaining the same residual allowance and a hard 55 mm cap; initial/final standing and all previous profiles keep 50 mm. Require at least 75 mm independently verified final body travel and 20 mm per paired placement, 22 mm per cycle body advance. Record measured speed, not an unmatched cross-environment speed gate. Dedicated three-trial CI and existing regressions.
+- 175 offline tests; live qualification pending.
+
+## v0.6.0 — Faster four-foot transfers (accepted)
 
 - Owner's two faster GUI trials completed the diagonal motion and stable standing but missed the headless time threshold. Actual equivalent local standard trial: 37.82 s, 68.049 mm, 1.799 mm/s; faster trials 31.04/31.08 s, 68.251/68.100 mm, 2.199/2.191 mm/s. Both exceed the 15% time and speed improvement requirements on equivalent local evidence. Add explicit validated standard-run baseline option, retain fixed headless CI benchmark, and always preserve completed motion and timing evidence on a performance-only failure. No gait or motion safety change.
 

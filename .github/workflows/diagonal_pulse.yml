@@ -1,7 +1,7 @@
 name: RadScout transient diagonal transfer qualification
 on:
   push:
-    branches: [main, 'feat/v0.5.7-diagonal-pulse', 'feat/v0.5.8-forward-diagonal', 'feat/v0.5.9-repeated-diagonal', 'feat/v0.6.0-faster-diagonal']
+    branches: [main, 'feat/v0.5.7-diagonal-pulse', 'feat/v0.5.8-forward-diagonal', 'feat/v0.5.9-repeated-diagonal', 'feat/v0.6.0-faster-diagonal', 'feat/v0.6.1-wide-diagonal']
     paths:
       - 'src/**'
       - 'scripts/check_diagonal_pulse.sh'

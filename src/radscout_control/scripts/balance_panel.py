@@ -69,17 +69,18 @@ def main():
         live=data.get("live")
         fresh=bool(data) and time.monotonic()-node.received<=1.5
         state.set(data.get("phase","Waiting for explicit balance test"))
-        fast=data.get("scope")=="diagonal_fast"
+        wide=data.get("scope")=="diagonal_wide"
+        fast=data.get("scope")=="diagonal_fast" or wide
         repeated=data.get("scope")=="diagonal_repeated" or fast
         forward=data.get("scope")=="diagonal_forward" or repeated
         diagonal=data.get("scope")=="diagonal" or forward
-        heading.set("RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
+        heading.set("RadScout wider diagonal walk" if wide else "RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
         root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
-        scope.set("Read-only · faster four-foot recovery" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
+        scope.set("Read-only · wider diagonal stride" if wide else "Read-only · faster four-foot recovery" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
         xyz=((live if fresh else None) or data.get("sample") or {}).get("xyz")
-        goal=60 if repeated else 20
+        goal=75 if wide else 60 if repeated else 20
         command.set((f"World X: {xyz[0]*1000:+.1f} mm · planned travel: {goal} mm" if xyz else f"Planned travel: {goal} mm") if forward else "Stationary paired lift · no forward target" if diagonal else (
             "Commanded roll/pitch: "+ " / ".join(f"{math.degrees(a):+.2f}°" for a in data["command_rad"]) if data.get("command_rad") else "Commanded roll/pitch: —"))
         timing=data.get("walk_metrics") or {}
@@ -87,7 +88,7 @@ def main():
             speed=timing.get("verified_avg_forward_mps")
             stat=f"Cycles: {timing['completed_cycles']}/{timing['total_cycles']} · {timing['active_sim_s']:.1f} sim s"
             if speed is not None:stat+=f" · {speed*1000:.2f} mm/s"
-            scope.set(stat+" · "+("faster recovery" if fast else "standard transfers"))
+            scope.set(stat+" · "+("25 mm stride" if wide else "faster recovery" if fast else "standard transfers"))
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
         attitude=None

@@ -1,7 +1,7 @@
 name: RadScout repeated diagonal walk qualification
 on:
   push:
-    branches: [main, 'feat/v0.5.9-repeated-diagonal', 'feat/v0.6.0-faster-diagonal']
+    branches: [main, 'feat/v0.5.9-repeated-diagonal', 'feat/v0.6.0-faster-diagonal', 'feat/v0.6.1-wide-diagonal']
     paths:
       - 'src/**'
       - 'scripts/check_diagonal_repeated.sh'
