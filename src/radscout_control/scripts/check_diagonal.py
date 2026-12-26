@@ -5,12 +5,12 @@ import math
 from pathlib import Path
 import subprocess
 import tempfile
-import threading
 import time
 import xml.etree.ElementTree as ET
 
 import rclpy
-from rclpy.executors import SingleThreadedExecutor
+from rclpy.executors import SingleThreadedExecutor, ExternalShutdownException, ShutdownException
+from executor_lifecycle import MonitorWorker
 from ament_index_python.packages import get_package_share_directory
 import xacro
 
@@ -41,7 +41,7 @@ def trial(args,transient=False,forward=False,cycles=1):
                 "log/radscout-diagonal-pulse" if transient else "log/radscout-diagonal");parent.mkdir(parents=True,exist_ok=True)
     out=args.report_dir or Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
-    if any((out/p).exists() for p in ("summary.json","failure.json","arming.jsonl","stages.jsonl","lifts.jsonl","plan.json","placements.jsonl","cycles.jsonl")):
+    if any((out/p).exists() for p in ("summary.json","failure.json","arming.jsonl","stages.jsonl","lifts.jsonl","plan.json","placements.jsonl","cycles.jsonl","cleanup.json")):
         raise SystemExit("Refusing to overwrite prior diagonal support evidence")
     print(f"Diagonal evidence directory: {out.resolve()}",flush=True)
     print(f"Qualification: {scope}; measured clearance duration {hold_s:.2f} simulated s.",flush=True)
@@ -69,8 +69,9 @@ def trial(args,transient=False,forward=False,cycles=1):
     elif forward:monitor.scope="diagonal_forward"
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
-    worker=threading.Thread(target=executor.spin,daemon=True);worker.start()
     stream=monitor.buffer
+    worker=MonitorWorker(executor,rclpy.ok,stream.fail,(ExternalShutdownException,ShutdownException))
+    worker.start()
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
     rejected_pose=None
@@ -306,12 +307,7 @@ def trial(args,transient=False,forward=False,cycles=1):
                        "COMPLETE — transient diagonal pairs and stable stand" if transient else
                        "COMPLETE — both sustained diagonals and 10 s standing hold verified")
         monitor.publish()
-        print("PASS: RadScout unsupported three-cycle forward diagonal walk." if repeated else
-              "PASS: RadScout unsupported single-cycle forward diagonal step." if forward else
-              "PASS: RadScout transient diagonal-pair transfer qualification (stationary)." if transient else
-              "PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
         time.sleep(.6)
-        return 0
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
         failed_phase=monitor.phase
         monitor.phase="FAILED — "+str(exc)
@@ -325,11 +321,22 @@ def trial(args,transient=False,forward=False,cycles=1):
         if released:pause()
         return 130
     finally:
-        node.destroy_node()
-        executor.shutdown(timeout_sec=5.)
-        worker.join(timeout=5.)
-        monitor.destroy_node()
-        if rclpy.ok():rclpy.shutdown()
+        try:
+            worker.close()
+            node.destroy_node()
+            monitor.destroy_node()
+            if rclpy.ok():rclpy.shutdown()
+        except Exception as exc:
+            (out/"cleanup.json").write_text(json.dumps({"status":"fail","reason":str(exc)})+"\n")
+            raise
+        else:
+            (out/"cleanup.json").write_text(json.dumps({"status":"pass","monitor_worker_joined":True})+"\n")
+            print("PASS: monitor worker joined before ROS executor shutdown.",flush=True)
+    print("PASS: RadScout unsupported three-cycle forward diagonal walk." if repeated else
+              "PASS: RadScout unsupported single-cycle forward diagonal step." if forward else
+              "PASS: RadScout transient diagonal-pair transfer qualification (stationary)." if transient else
+              "PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
+    return 0
 
 
 if __name__=="__main__":

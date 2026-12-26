@@ -37,7 +37,12 @@ for _ in {1..60}; do
     kill -0 "$SIM"
     sleep 1
 done
-timeout 420s ros2 run radscout_control check_diagonal.py --report-dir "$OUT" | tee "$OUT/acceptance.log"
+timeout 420s ros2 run radscout_control check_diagonal.py --report-dir "$OUT" 2>&1 | tee "$OUT/acceptance.log"
 grep -Fq 'PASS: RadScout unsupported diagonal-pair lift qualification (stationary).' "$OUT/acceptance.log"
 test -s "$OUT/summary.json"
 test ! -e "$OUT/failure.json"
+
+grep -Fq '"status": "pass"' "$OUT/cleanup.json"
+if grep -Eq 'Exception in thread|Traceback|InvalidHandle' "$OUT/acceptance.log"; then
+    echo "Checker emitted an unhandled exception"; exit 1
+fi
