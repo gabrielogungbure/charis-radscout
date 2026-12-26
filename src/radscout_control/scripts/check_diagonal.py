@@ -20,7 +20,7 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M, FAST_RECOVERY_S, BASE_TRANSFER_S, fast_timing_result
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M, FAST_RECOVERY_S, BASE_TRANSFER_S, fast_timing_result, load_standard_baseline
 
 
 class DiagonalMonitor(BalanceMonitor):
@@ -60,6 +60,15 @@ def trial(args,transient=False,forward=False,cycles=1,fast=False):
     plan=[{"label":s.label,"swing":s.swing,"support":s.support,"body":s.body,"feet":s.feet,
            "max_planned_line_error_m":s.max_line_error_m,"min_four_foot_margin_m":s.min_four_foot_margin_m,
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
+    baseline=None
+    if fast and getattr(args,"baseline_report",None) is not None:
+        try:
+            baseline=load_standard_baseline(args.baseline_report,expected_plan=plan)
+        except RuntimeError as exc:
+            raise SystemExit(f"Baseline rejected before motion: {exc}")
+        print(f"Local standard benchmark: {baseline['active_sim_s']:.2f} sim s, {baseline['verified_avg_forward_mps']*1000:.2f} mm/s ({baseline['report']}).",flush=True)
+    elif fast:
+        print("Benchmark: fixed headless CI reference (use --baseline-report for equivalent local GUI runs).",flush=True)
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
     print(f"PASS: validated eight stages, centred COM on each diagonal support segment; {(REPEATED_LIFT_M if repeated else LIFT_M)*1000:.0f} mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
     if repeated:
@@ -300,9 +309,8 @@ def trial(args,transient=False,forward=False,cycles=1,fast=False):
                     verified_avg_forward_mps=world_result["sum_cycle_advance_m"]/active_sim,
                     cycles=cycle_rows)
                 if fast:
-                    timing=fast_timing_result(cycle_rows)
-                    world_result.update(timing)
-                    print(f"PASS: faster transfer timing: {timing['active_sim_s']:.2f} sim s; {timing['verified_avg_forward_mps']*1000:.2f} mm/s; time reduction={100*timing['time_reduction_fraction']:.1f}%; speed gain={100*timing['speed_gain_fraction']:.1f}%.",flush=True)
+                    timing=fast_timing_result(cycle_rows,baseline=baseline,require_pass=False)
+                    world_result.update(timing,motion_status="pass")
             print(f"PASS: native world advance={world_result['native_forward_m']*1000:.1f} mm; "
                   f"lateral drift={world_result['native_lateral_m']*1000:+.1f} mm; 10 s standing hold verified.",flush=True)
         elif math.dist(finish[0],reference[0])>.025 or abs(finish[1]-reference[1])>.035:
@@ -313,7 +321,14 @@ def trial(args,transient=False,forward=False,cycles=1,fast=False):
                  "native_heading_change_rad":finish[1]-overall_start[1],
                  "max_sampled_tilt_rad":max(abs(v) for r in all_stage_rows for s in r["imu_samples"] for v in s["imu_rpy"][:2]),
                  "pose_stream":stream.diagnostics(),"contact_source":"ros_stream","placements":placements,**world_result}
-        (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+        if fast and timing["performance_status"]!="pass":
+            summary["status"]="fail"
+        (out/"summary.json").write_text(json.dumps(summary,indent=2,allow_nan=False)+"\n")
+        if fast:
+            if timing["performance_status"]!="pass":
+                monitor.phase="PERFORMANCE QUALIFICATION (motion passed)"
+                raise RuntimeError(timing["performance_failure_reason"])
+            print(f"PASS: faster transfer timing: {timing['active_sim_s']:.2f} sim s; {timing['verified_avg_forward_mps']*1000:.2f} mm/s; time reduction={100*timing['time_reduction_fraction']:.1f}%; speed gain={100*timing['speed_gain_fraction']:.1f}%.",flush=True)
         monitor.phase=("COMPLETE — faster walking and stable stand verified" if fast else
                        "COMPLETE — three cycles and stable stand verified" if repeated else
                        "COMPLETE — forward travel and stable stand verified" if forward else

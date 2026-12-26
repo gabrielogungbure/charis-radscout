@@ -1,6 +1,9 @@
 """First free-base diagonal support experiment; not a dynamic gait or trot."""
 from dataclasses import dataclass
 import math
+import hashlib
+import json
+from pathlib import Path
 
 from crawl_gait import smoothstep
 from leg_kinematics import JOINTS, LEGS
@@ -245,24 +248,110 @@ def repeated_forward_result(start,finish,cycles):
     return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw,
             "sum_cycle_advance_m":total,"completed_cycles":len(cycles)}
 
-def fast_timing_result(cycles):
-    """Reject speed claims without three valid independently measured cycles."""
+def measured_timing(cycles, *, recovery_s):
+    """Sum verified, contiguous native cycle measurements, not commands."""
     if len(cycles)!=REPEATED_CYCLES:
-        raise RuntimeError("Fast timing requires three complete cycles")
-    total=sim=wall=0.
-    for i,row in enumerate(cycles,1):
-        if row.get("cycle")!=i:
-            raise RuntimeError("Fast timing cycle sequence invalid")
-        measured=forward_world_result(row["native_start"],row["native_finish"])
+        raise RuntimeError("Timing requires three complete cycles")
+    world=repeated_forward_result(cycles[0]["native_start"],cycles[-1]["native_finish"],cycles)
+    sim=wall=0.
+    for row in cycles:
         dt,wt=row["active_sim_s"],row["active_wall_s"]
-        if not all(map(math.isfinite,(dt,wt))) or min(dt,wt)<=0 or dt<2*(BASE_TRANSFER_S+FAST_RECOVERY_S+REPEATED_RISE_S+REPEATED_LOWER_S+PULSE_S)-.10:
+        if not all(map(math.isfinite,(dt,wt))) or min(dt,wt)<=0 or dt<2*(BASE_TRANSFER_S+recovery_s+REPEATED_RISE_S+REPEATED_LOWER_S+PULSE_S)-.10:
             raise RuntimeError("Missing or invalid measured cycle duration")
-        total+=measured["native_forward_m"];sim+=dt;wall+=wt
-    speed=total/sim
-    metrics={"active_sim_s":sim,"active_wall_s":wall,"verified_avg_forward_mps":speed,
-        "baseline_active_sim_s":BASELINE_ACTIVE_SIM_S,"baseline_verified_avg_forward_mps":BASELINE_SPEED_MPS,
-        "time_reduction_fraction":1-sim/BASELINE_ACTIVE_SIM_S,
-        "speed_gain_fraction":speed/BASELINE_SPEED_MPS-1}
-    if sim>MAX_FAST_ACTIVE_SIM_S or speed<MIN_FAST_SPEED_MPS:
-        raise RuntimeError(f"Measured speed improvement not sufficient: {sim:.2f} sim s, {speed*1000:.2f} mm/s; need <= {MAX_FAST_ACTIVE_SIM_S:.2f} s and >= {MIN_FAST_SPEED_MPS*1000:.2f} mm/s")
+        sim+=dt;wall+=wt
+    total=world["sum_cycle_advance_m"]
+    return {"active_sim_s":sim,"active_wall_s":wall,"verified_avg_forward_mps":total/sim,
+            "sum_cycle_advance_m":total}
+
+
+def load_standard_baseline(report, *, expected_plan=None):
+    """Load an explicitly selected, completed standard-run evidence directory.
+
+    The operator must ensure both trials used equivalent simulator settings
+    and hardware; the files alone cannot establish that provenance.
+    """
+    report=Path(report).resolve()
+    try:
+        raw=report.read_bytes()
+        data=json.loads(raw)
+        directory=report.parent
+        if (directory/"failure.json").exists():
+            raise RuntimeError("Baseline directory contains failure evidence")
+        cleanup=json.loads((directory/"cleanup.json").read_text())
+        plan=json.loads((directory/"plan.json").read_text())
+        recorded=[json.loads(line) for line in (directory/"cycles.jsonl").read_text().splitlines() if line.strip()]
+        if (data["status"]!="pass" or data["scope"]!="unsupported three-cycle forward diagonal step; not dynamic trot"
+            or data["contact_source"]!="ros_stream" or data["completed_cycles"]!=REPEATED_CYCLES
+            or data["pose_stream"]["error"] is not None or cleanup["status"]!="pass"
+            or cleanup["monitor_worker_joined"] is not True):
+            raise RuntimeError("Baseline must be a successful standard repeated diagonal trial with clean shutdown")
+        if any(not math.isfinite(data[k]["duration_s"]) or data[k]["duration_s"]<10.
+               for k in ("initial_hold","final_hold")):
+            raise RuntimeError("Baseline lacks verified standing holds")
+        if data["cycles"]!=recorded:
+            raise RuntimeError("Baseline cycle log does not match summary")
+        if plan["cycles"]!=REPEATED_CYCLES or not math.isclose(plan["planned_travel_m"],FORWARD_STEP_M*REPEATED_CYCLES,abs_tol=1e-9):
+            raise RuntimeError("Baseline plan must use the same number and length of steps")
+        labels=[f"{a.upper()}+{b.upper()} {kind}" for a,b in PAIRS for kind in ("align","lift","lower","centre")]
+        durations=[BASE_TRANSFER_S,REPEATED_RISE_S,REPEATED_LOWER_S,BASE_TRANSFER_S]*2
+        stages=plan["relative_cycle"]
+        if [s["label"] for s in stages]!=labels or any(not math.isclose(s["duration_s"],d,abs_tol=1e-9) for s,d in zip(stages,durations)):
+            raise RuntimeError("Baseline must use standard diagonal stage timing")
+        if expected_plan is not None:
+            # Compare geometry and support identities, ignoring centre duration.
+            keys=("label","swing","support","body","feet")
+            canonical=lambda rows:json.dumps([{k:r[k] for k in keys} for r in rows],sort_keys=True)
+            if canonical(stages)!=canonical(expected_plan):
+                raise RuntimeError("Baseline and current gait geometry differ")
+        expected_pairs=[(i,p) for i in range(1,REPEATED_CYCLES+1) for p in PAIRS]
+        lifts=data["diagonal_lifts"];placements=data["placements"]
+        if ([(r["cycle"],tuple(r["lifted"])) for r in lifts]!=expected_pairs
+            or [(r["cycle"],tuple(r["pair"])) for r in placements]!=expected_pairs
+            or any(not (math.isfinite(r["hold_sim_s"]) and r["hold_sim_s"]>=PULSE_S and r["observations"]>=5
+                        and MIN_CLEARANCE_M<=r["min_clearance_m"]<=.045
+                        and r["max_com_line_error_m"]<=MAX_LINE_ERROR_M
+                        and r["max_support_drift_m"]<=.012) for r in lifts)):
+            raise RuntimeError("Baseline lacks the six verified diagonal lifts and placements")
+        if any(set(r["advance_m"])!=set(r["pair"]) or set(r["lateral_m"])!=set(r["pair"])
+               or any(not .012<=v<=.035 for v in r["advance_m"].values())
+               or any(not 0.<=v<=.012 for v in r["lateral_m"].values())
+               or not 0.<=r["support_drift_m"]<=.012 for r in placements):
+            raise RuntimeError("Baseline placement evidence outside acceptance")
+        metrics=measured_timing(recorded,recovery_s=BASE_TRANSFER_S)
+        for key,value in metrics.items():
+            if not math.isclose(data[key],value,rel_tol=1e-8,abs_tol=1e-9):
+                raise RuntimeError(f"Baseline {key} does not match measured cycles")
+        # Final measured result is independently checked after the last centre.
+        start=recorded[0]["native_start"]
+        finish=([start[0][i]+data[k] for i,k in enumerate(
+            ("native_forward_m","native_lateral_m","native_height_change_m"))],
+            start[1]+data["native_heading_change_rad"])
+        repeated_forward_result(start,finish,recorded)
+        return {"source":"operator-selected standard run","report":str(report),
+                "summary_sha256":hashlib.sha256(raw).hexdigest(),**metrics}
+    except (OSError,ValueError,TypeError,KeyError,IndexError,OverflowError) as exc:
+        raise RuntimeError(f"Invalid standard baseline evidence: {exc}") from exc
+
+
+def fast_timing_result(cycles, *, baseline=None, require_pass=True):
+    """Keep the 15% time AND speed requirement, with explicit baseline provenance."""
+    measured=measured_timing(cycles,recovery_s=FAST_RECOVERY_S)
+    if baseline is None:
+        baseline={"source":"fixed headless CI reference (v0.5.9 bcd1d220)",
+                  "active_sim_s":BASELINE_ACTIVE_SIM_S,
+                  "verified_avg_forward_mps":BASELINE_SPEED_MPS}
+    base_sim=baseline["active_sim_s"];base_speed=baseline["verified_avg_forward_mps"]
+    if not all(math.isfinite(v) and v>0 for v in (base_sim,base_speed)):
+        raise RuntimeError("Invalid timing baseline")
+    max_time=.85*base_sim;min_speed=1.15*base_speed
+    sim=measured["active_sim_s"];speed=measured["verified_avg_forward_mps"]
+    passed=sim<=max_time and speed>=min_speed
+    reason=None if passed else (f"Measured speed improvement not sufficient: {sim:.2f} sim s, {speed*1000:.2f} mm/s; "
+                                f"need <= {max_time:.2f} s and >= {min_speed*1000:.2f} mm/s")
+    metrics={**measured,"baseline":baseline,"baseline_active_sim_s":base_sim,"baseline_verified_avg_forward_mps":base_speed,
+        "max_fast_active_sim_s":max_time,"min_fast_speed_mps":min_speed,
+        "time_reduction_fraction":1-sim/base_sim,"speed_gain_fraction":speed/base_speed-1,
+        "performance_status":"pass" if passed else "fail","performance_failure_reason":reason}
+    if not passed and require_pass:
+        raise RuntimeError(reason)
     return metrics

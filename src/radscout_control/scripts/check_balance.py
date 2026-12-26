@@ -127,9 +127,10 @@ def pause():
         pass
 
 
-def main(trial_fn=None,description=__doc__):
+def main(trial_fn=None,description=__doc__,configure_parser=None):
     p=argparse.ArgumentParser(description=description)
     p.add_argument("--report-dir",type=Path)
+    if configure_parser is not None:configure_parser(p)
     args=p.parse_args()
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the dedicated balance world and isolated environment.")

@@ -2,6 +2,8 @@
 
 ## v0.6.0 — Faster four-foot transfers (development)
 
+- Owner's two faster GUI trials completed the diagonal motion and stable standing but missed the headless time threshold. Actual equivalent local standard trial: 37.82 s, 68.049 mm, 1.799 mm/s; faster trials 31.04/31.08 s, 68.251/68.100 mm, 2.199/2.191 mm/s. Both exceed the 15% time and speed improvement requirements on equivalent local evidence. Add explicit validated standard-run baseline option, retain fixed headless CI benchmark, and always preserve completed motion and timing evidence on a performance-only failure. No gait or motion safety change.
+
 - Owner accepted final v0.5.9 cleanup commit: 68.0 mm native forward travel, 2.2 mm lateral drift, stable 10 s standing and clean shutdown; all five CI workflows passed.
 - Add a separate faster diagonal profile and checker; shorten each four-foot align/centre phase from 2.00 s to 1.25 s while preserving accepted swing geometry and timing, all lift/placement/contact and body motion safety limits.
 - The initial faster alignment and recentering candidate failed the unchanged 50 mm movement guard during the second landing. Restore 2.00 s pre-lift alignment and shorten only four-foot recentering after placement to 0.85 s; preserve every safety gate.
