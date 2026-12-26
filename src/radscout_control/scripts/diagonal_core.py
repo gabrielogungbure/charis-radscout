@@ -13,6 +13,8 @@ HOLD_S=.60
 FORWARD_STEP_M=.020
 PULSE_S=.20  # distinct transient qualification, not the sustained hold
 SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original limits retained
+REPEATED_RISE_S=.55
+REPEATED_LOWER_S=.50
 PLAN_LINE_LIMIT_M=.001
 MAX_BODY_SHIFT_M=.040
 MAX_JOINT_SPEED=.85
@@ -66,10 +68,14 @@ class DiagonalStage:
     peak_joint_rad_s:float
 
 
-def plan_diagonal(g,m,nominal,step_m=0.):
+def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False):
     """One bounded lift/step per diagonal; four-foot recovery between pairs."""
     if step_m not in (0.,FORWARD_STEP_M):
         raise ValueError("Only stationary or 20 mm forward diagonal qualification supported")
+    if repeated and step_m!=FORWARD_STEP_M:
+        raise ValueError("Repeated timing is forward-only")
+    rise=REPEATED_RISE_S if repeated else SWING_DURATION_S
+    lower=REPEATED_LOWER_S if repeated else SWING_DURATION_S
     centre=(0.,0.,BODY_HEIGHT_M)
     feet0={l:add(centre,g[l].forward([nominal[n] for n in g[l].names])) for l in LEGS}
     if any(abs(p[2]-FOOT_RADIUS_M)>.001 for p in feet0.values()):
@@ -83,7 +89,7 @@ def plan_diagonal(g,m,nominal,step_m=0.):
         finish_centre=((index+1)*step_m/2,0.,BODY_HEIGHT_M)
         placed={l:(p[0]+(step_m if l in swing else 0.),p[1],p[2]) for l,p in current.items()}
         lifted={l:(p[0],p[1],p[2]+(LIFT_M if l in swing else 0.)) for l,p in placed.items()}
-        for kind,target,duration in (("align",current,2.),("lift",lifted,SWING_DURATION_S),("lower",placed,SWING_DURATION_S),("centre",placed,2.)):
+        for kind,target,duration in (("align",current,2.),("lift",lifted,rise),("lower",placed,lower),("centre",placed,2.)):
             start_body,start_feet=body,feet
             end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,start_centre)
             samples=[];line_errors=[];margins=[];peak=0.

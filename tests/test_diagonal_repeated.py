@@ -1,5 +1,7 @@
 """Repeated-diagonal evidence rejects incomplete and discontinuous world motion."""
 import unittest
+import test_quasistatic_step as fixtures
+from diagonal_core import plan_diagonal, FORWARD_STEP_M, REPEATED_RISE_S, REPEATED_LOWER_S, MAX_JOINT_SPEED, PLAN_LINE_LIMIT_M
 from diagonal_core import repeated_forward_result, REPEATED_CYCLES
 
 
@@ -16,6 +18,21 @@ class RepeatedDiagonalTests(unittest.TestCase):
     def setUp(self):
         self.points=[endpoint(0.),endpoint(.023,.001),endpoint(.045,.002),endpoint(.069,.003)]
         self.rows=trials(self.points)
+
+    def test_shorter_flight_preserves_geometry_and_rate_limits(self):
+        f=fixtures.StepTests();f.setUp()
+        base=plan_diagonal(f.g,f.m,f.nominal,FORWARD_STEP_M)
+        faster=plan_diagonal(f.g,f.m,f.nominal,FORWARD_STEP_M,repeated=True)
+        for old,new in zip(base,faster):
+            self.assertEqual(old.feet,new.feet)
+            self.assertEqual(old.body,new.body)
+            self.assertEqual(old.points[-1][1],new.points[-1][1])
+            self.assertLessEqual(new.peak_joint_rad_s,MAX_JOINT_SPEED)
+            if new.kind in ("lift","lower"):
+                self.assertLessEqual(new.max_line_error_m,PLAN_LINE_LIMIT_M)
+                self.assertEqual(new.points[-1][0],REPEATED_RISE_S if new.kind=="lift" else REPEATED_LOWER_S)
+            else:
+                self.assertEqual(old.points,new.points)
 
     def test_valid_three_cycle_chain(self):
         result=repeated_forward_result(self.points[0],self.points[-1],self.rows)

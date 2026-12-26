@@ -5,7 +5,8 @@
 - Owner accepted v0.5.8; all four CI workflows passed.
 - Repeat the qualified 20 mm cycle three times without resetting or restoring support. Retain all paired lift, placement, contact, IMU and nominal recovery checks.
 - Verify native displacement and estimated advances of all four feet per cycle, cumulative forward travel and final ten-second stand. Log native cycle boundaries and durations.
-- Expand the absolute trial arena only to 150 mm; keep cycle-local safety bounds. Add a separate checker, read-only panel status and dedicated CI; 161 offline tests pass. Live acceptance pending. No continuous dynamic trot claim.
+- Expand the absolute trial arena only to 150 mm; keep cycle-local safety bounds. Add a separate checker, read-only panel status and dedicated CI.
+- First candidate failed the 50 mm cycle-local translation guard during FR+RL lowering. Reduce repeated-only rise/lower timing to 0.55/0.50 s while retaining the 0.20 s measured hold, all clearance and contact checks, and 0.85 rad/s rate limit. Add timing regression test; 162 offline tests pass. Revised live acceptance pending. No continuous dynamic trot claim.
 
 ## v0.5.8 — Unsupported forward diagonal step (development)
 

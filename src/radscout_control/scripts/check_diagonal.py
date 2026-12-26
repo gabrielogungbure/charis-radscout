@@ -20,7 +20,7 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S
 
 
 class DiagonalMonitor(BalanceMonitor):
@@ -52,12 +52,12 @@ def trial(args,transient=False,forward=False,cycles=1):
     nominal=json.loads((share/"config/nominal_pose.json").read_text())["joint_positions"]
     root=ET.fromstring(xacro.process_file(str(share/"urdf/radscout.urdf.xacro")).toxml())
     g,m=load_geometries(root),mass_properties(root)
-    stages=plan_diagonal(g,m,nominal,FORWARD_STEP_M if forward else 0.)
+    stages=plan_diagonal(g,m,nominal,FORWARD_STEP_M if forward else 0.,repeated=repeated)
     plan=[{"label":s.label,"swing":s.swing,"support":s.support,"body":s.body,"feet":s.feet,
            "max_planned_line_error_m":s.max_line_error_m,"min_four_foot_margin_m":s.min_four_foot_margin_m,
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
-    print(f"PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift; {SWING_DURATION_S:.2f} s rise/lower.",flush=True)
+    print(f"PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
     if repeated:
         print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once.",flush=True)
         (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"relative_cycle":plan},indent=2)+"\n")
