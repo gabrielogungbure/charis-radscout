@@ -17,7 +17,7 @@ REPEATED_LIFT_M=.020
 REPEATED_RISE_S=.60
 REPEATED_LOWER_S=.40
 BASE_TRANSFER_S=2.0
-FAST_TRANSFER_S=1.25
+FAST_RECOVERY_S=.85
 # Fastest accepted v0.5.9 headless run, commit bcd1d220; see FAST_DIAGONAL.md.
 BASELINE_ACTIVE_SIM_S=34.88
 BASELINE_SPEED_MPS=.06731/34.88
@@ -84,7 +84,7 @@ def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
         raise ValueError("Repeated timing is forward-only")
     if fast and not repeated:
         raise ValueError("Fast transfer timing is restricted to the repeated forward trial")
-    transfer=FAST_TRANSFER_S if fast else BASE_TRANSFER_S
+    recovery=FAST_RECOVERY_S if fast else BASE_TRANSFER_S
     lift_height=REPEATED_LIFT_M if repeated else LIFT_M
     rise=REPEATED_RISE_S if repeated else SWING_DURATION_S
     lower=REPEATED_LOWER_S if repeated else SWING_DURATION_S
@@ -101,7 +101,7 @@ def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
         finish_centre=((index+1)*step_m/2,0.,BODY_HEIGHT_M)
         placed={l:(p[0]+(step_m if l in swing else 0.),p[1],p[2]) for l,p in current.items()}
         lifted={l:(p[0],p[1],p[2]+(lift_height if l in swing else 0.)) for l,p in placed.items()}
-        for kind,target,duration in (("align",current,transfer),("lift",lifted,rise),("lower",placed,lower),("centre",placed,transfer)):
+        for kind,target,duration in (("align",current,BASE_TRANSFER_S),("lift",lifted,rise),("lower",placed,lower),("centre",placed,recovery)):
             start_body,start_feet=body,feet
             end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,start_centre)
             samples=[];line_errors=[];margins=[];peak=0.
@@ -255,7 +255,7 @@ def fast_timing_result(cycles):
             raise RuntimeError("Fast timing cycle sequence invalid")
         measured=forward_world_result(row["native_start"],row["native_finish"])
         dt,wt=row["active_sim_s"],row["active_wall_s"]
-        if not all(map(math.isfinite,(dt,wt))) or min(dt,wt)<=0 or dt<4*FAST_TRANSFER_S+2*(REPEATED_RISE_S+REPEATED_LOWER_S+PULSE_S)-.10:
+        if not all(map(math.isfinite,(dt,wt))) or min(dt,wt)<=0 or dt<2*(BASE_TRANSFER_S+FAST_RECOVERY_S+REPEATED_RISE_S+REPEATED_LOWER_S+PULSE_S)-.10:
             raise RuntimeError("Missing or invalid measured cycle duration")
         total+=measured["native_forward_m"];sim+=dt;wall+=wt
     speed=total/sim

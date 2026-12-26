@@ -20,7 +20,7 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M, FAST_TRANSFER_S, BASE_TRANSFER_S, fast_timing_result
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M, FAST_RECOVERY_S, BASE_TRANSFER_S, fast_timing_result
 
 
 class DiagonalMonitor(BalanceMonitor):
@@ -63,8 +63,8 @@ def trial(args,transient=False,forward=False,cycles=1,fast=False):
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
     print(f"PASS: validated eight stages, centred COM on each diagonal support segment; {(REPEATED_LIFT_M if repeated else LIFT_M)*1000:.0f} mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
     if repeated:
-        print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once; four-foot transfers {FAST_TRANSFER_S if fast else BASE_TRANSFER_S:.2f} s.",flush=True)
-        (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"four_foot_transfer_s":FAST_TRANSFER_S if fast else BASE_TRANSFER_S,"relative_cycle":plan},indent=2)+"\n")
+        print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once; align {BASE_TRANSFER_S:.2f} s; recenter {FAST_RECOVERY_S if fast else BASE_TRANSFER_S:.2f} s.",flush=True)
+        (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"four_foot_align_s":BASE_TRANSFER_S,"four_foot_recenter_s":FAST_RECOVERY_S if fast else BASE_TRANSFER_S,"relative_cycle":plan},indent=2)+"\n")
     rclpy.init()
     monitor=DiagonalMonitor()
     if repeated:

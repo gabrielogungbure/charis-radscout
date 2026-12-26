@@ -2,7 +2,7 @@
 import math
 import unittest
 import test_quasistatic_step as fixtures
-from diagonal_core import (plan_diagonal, FORWARD_STEP_M, FAST_TRANSFER_S,
+from diagonal_core import (plan_diagonal, FORWARD_STEP_M, FAST_RECOVERY_S,
     BASE_TRANSFER_S, MAX_JOINT_SPEED, fast_timing_result, BASELINE_ACTIVE_SIM_S,
     BASELINE_SPEED_MPS, REPEATED_CYCLES)
 from test_diagonal_repeated import endpoint, trials
@@ -15,9 +15,9 @@ class FastDiagonalTests(unittest.TestCase):
         new=plan_diagonal(f.g,f.m,f.nominal,FORWARD_STEP_M,repeated=True,fast=True)
         for a,b in zip(old,new):
             self.assertEqual((a.kind,a.body,a.feet,a.points[-1][1]),(b.kind,b.body,b.feet,b.points[-1][1]))
-            if b.kind in ("align","centre"):
+            if b.kind=="centre":
                 self.assertEqual(a.points[-1][0],BASE_TRANSFER_S)
-                self.assertEqual(b.points[-1][0],FAST_TRANSFER_S)
+                self.assertEqual(b.points[-1][0],FAST_RECOVERY_S)
                 self.assertGreaterEqual(b.min_four_foot_margin_m,.025)
             else:
                 self.assertEqual(a,b)

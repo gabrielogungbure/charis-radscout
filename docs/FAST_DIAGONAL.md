@@ -4,7 +4,7 @@ The owner accepted the final v0.5.9 cleanup commit `bcd1d220d5bb881c05c53ba521e9
 
 ## What changes
 
-Keep three 20 mm forward cycles and the same 20 mm lift, 0.60 s rise, 0.40 s lower, and 0.20 s measured paired hold. Shorten only the four-foot alignment and recentering stages from 2.00 to 1.25 simulated seconds. They still use the same Cartesian endpoints, smoothstep interpolation, analytical IK, checked intermediate support margins and joint rates. All prior lift, contact, IMU, placement, native pose, cycle-local and final standing bounds remain unchanged. Four-foot recovery and four-foot nominal stance remain mandatory; this is discrete position-controlled stepping, not a continuous dynamic trot.
+Keep three 20 mm forward cycles and the same 20 mm lift, 0.60 s rise, 0.40 s lower, and 0.20 s measured paired hold. The first candidate shortened both alignment and recentering to 1.25 s, but encountered the 50 mm body-translation guard during the second landing. The revised profile restores qualified 2.00 s alignment and shortens only the four-foot recentering after placement to 0.85 simulated s. They still use the same Cartesian endpoints, smoothstep interpolation, analytical IK, checked intermediate support margins and joint rates. All prior lift, contact, IMU, placement, native pose, cycle-local and final standing bounds remain unchanged. Four-foot recovery and four-foot nominal stance remain mandatory; this is discrete position-controlled stepping, not a continuous dynamic trot.
 
 ## Baseline and acceptance
 
@@ -18,7 +18,7 @@ The three independent accepted headless v0.5.9 trials (GitHub Actions run [52001
 
 Active time sums the measured three cycle intervals including per-stage actions, contacts and native endpoint verification; initial/final ten-second standing and inter-cycle bookkeeping outside each interval are excluded. Speed is the sum of independently verified native cycle advances divided by this active simulation time. Wall time is logged separately, not used as a gait speed guarantee.
 
-Use the fastest accepted run as the benchmark: active sim time must be at most 29.648 s (15% shorter than 34.88 s), measured average speed must be at least 2.219 mm/s (15% faster than 1.930 mm/s). The planned motion-plus-paired-hold time per cycle is 7.4 s vs 10.4 s (~29% shorter); actual measured timing may differ due to verification overhead. Three independent faster trials must pass and the existing standard trial remains available as a regression. Absolute speed is still deliberately low.
+Use the fastest accepted run as the benchmark: active sim time must be at most 29.648 s (15% shorter than 34.88 s), measured average speed must be at least 2.219 mm/s (15% faster than 1.930 mm/s). The planned motion-plus-paired-hold time per cycle is 8.1 s vs 10.4 s (~22% shorter); actual measured timing may differ due to verification overhead. Three independent faster trials must pass and the existing standard trial remains available as a regression. Absolute speed is still deliberately low.
 
 ## Owner GUI test
 

@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.6.0 development — faster diagonal transfers.** [Faster three-cycle trial](docs/FAST_DIAGONAL.md) raises the speed of four-foot alignment and recentering by shortening each transfer from 2.00 to 1.25 simulated s. Same 20 mm forward stride, 20 mm paired lift, 0.60/0.40 s rise/lower, 0.20 s measured hold, all position/IMU/contact limits. Require at least 15% improvement in measured cycle duration and average speed versus the fastest of three accepted v0.5.9 CI runs. 170 offline tests pass; live qualification pending. This remains discrete diagonal stepping, not a continuous trot.
+**v0.6.0 development — faster diagonal transfers.** [Faster three-cycle trial](docs/FAST_DIAGONAL.md) initially tested 1.25 s alignment/recentering; live trials encountered the unchanged body-translation guard during the second landing. Revised profile restores the qualified 2.00 s alignment and shortens only four-foot recentering to 0.85 simulated s. Same 20 mm forward stride, 20 mm paired lift, 0.60/0.40 s rise/lower, 0.20 s measured hold, all position/IMU/contact limits. Require at least 15% improvement in measured cycle duration and average speed versus the fastest of three accepted v0.5.9 CI runs. 170 offline tests pass; live qualification pending. This remains discrete diagonal stepping, not a continuous trot.
 
 **v0.5.9 — repeated forward diagonal stepping accepted.** [Three-cycle trial](docs/REPEATED_DIAGONAL.md) and cleanup revision passed all five CI workflows, including three independent headless trials. Owner GUI accepted final cleanup commit: 68.0 mm forward, 2.2 mm lateral drift, 10 s stable standing and clean executor shutdown.
 

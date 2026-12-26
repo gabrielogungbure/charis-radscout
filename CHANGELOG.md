@@ -4,6 +4,7 @@
 
 - Owner accepted final v0.5.9 cleanup commit: 68.0 mm native forward travel, 2.2 mm lateral drift, stable 10 s standing and clean shutdown; all five CI workflows passed.
 - Add a separate faster diagonal profile and checker; shorten each four-foot align/centre phase from 2.00 s to 1.25 s while preserving accepted swing geometry and timing, all lift/placement/contact and body motion safety limits.
+- The initial faster alignment and recentering candidate failed the unchanged 50 mm movement guard during the second landing. Restore 2.00 s pre-lift alignment and shorten only four-foot recentering after placement to 0.85 s; preserve every safety gate.
 - Compare independently verified travel and active simulation duration to the fastest accepted v0.5.9 CI trial (34.88 s, 67.31 mm, 1.930 mm/s). Require at least 15% shorter duration and 15% greater measured mean speed.
 - Display measured cycle count, duration and mean speed, and retain the last verified attitude indicators at completion rather than clearing them. Preserve standard repeated walk and all earlier checks. 170 offline tests pass; three new live trials and regression workflows pending.
 

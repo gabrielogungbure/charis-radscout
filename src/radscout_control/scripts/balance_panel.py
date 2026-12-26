@@ -75,7 +75,7 @@ def main():
         diagonal=data.get("scope")=="diagonal" or forward
         heading.set("RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
         root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
-        scope.set("Read-only · faster four-foot transitions" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
+        scope.set("Read-only · faster four-foot recovery" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
         xyz=((live if fresh else None) or data.get("sample") or {}).get("xyz")
@@ -87,7 +87,7 @@ def main():
             speed=timing.get("verified_avg_forward_mps")
             stat=f"Cycles: {timing['completed_cycles']}/{timing['total_cycles']} · {timing['active_sim_s']:.1f} sim s"
             if speed is not None:stat+=f" · {speed*1000:.2f} mm/s"
-            scope.set(stat+" · "+("faster transfers" if fast else "standard transfers"))
+            scope.set(stat+" · "+("faster recovery" if fast else "standard transfers"))
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
         attitude=None
