@@ -33,4 +33,6 @@ Use the [verification plan](VERIFICATION.md) to record evidence and [development
 - v0.5.5: qualify unsupported stationary diagonal pairs before attempting a translating trot. Next milestones: repeat diagonal trials, transfer between support pairs, then measured forward translation with dynamic whole-body balance.
 
 - v0.5.7: transient diagonal lifts passed owner and CI; sustained 0.60 s diagonal standing remains unqualified.
-- v0.5.8: one forward diagonal cycle with both foot-pair placements and independently verified net translation, then repeatability and faster balanced locomotion.
+- v0.5.8: one forward diagonal cycle with both foot-pair placements and independently verified net translation (owner and CI accepted).
+- v0.5.9: three consecutive forward diagonal cycles, independently verified cycle and cumulative translation, final standing, same 20 mm stride and transient hold (live acceptance pending).
+- Next: qualify longer/faster diagonal motion with measured stability; only progress to continuous dynamic trot after repeatability and control improvements.

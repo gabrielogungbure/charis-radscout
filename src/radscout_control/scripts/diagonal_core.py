@@ -193,3 +193,36 @@ def forward_world_result(start,finish):
     if not .012<=dx<=.035 or abs(dy)>.012 or abs(dz)>.015 or abs(yaw)>.035:
         raise RuntimeError(f"Native forward displacement outside acceptance: dx={dx:.4f}, dy={dy:.4f}, dz={dz:.4f}, yaw={yaw:.4f}")
     return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw}
+
+
+REPEATED_CYCLES=3
+REPEATED_RADIUS_M=.15
+
+
+def repeated_forward_result(start,finish,cycles):
+    """Require exactly three contiguous, individually verified native cycles."""
+    if len(cycles)!=REPEATED_CYCLES:
+        raise RuntimeError("Three complete forward diagonal cycles required")
+    previous=start
+    total=0.
+    for i,row in enumerate(cycles,1):
+        if row.get("cycle")!=i:
+            raise RuntimeError("Missing or out-of-order forward diagonal cycle")
+        a,b=row["native_start"],row["native_finish"]
+        if math.dist(a[0],previous[0])>1e-8 or abs(a[1]-previous[1])>1e-8:
+            raise RuntimeError("Native cycle pose chain discontinuity")
+        result=forward_world_result(a,b)
+        total+=result["native_forward_m"]
+        previous=b
+    if math.dist(previous[0],finish[0])>.006 or abs(previous[1]-finish[1])>.015:
+        raise RuntimeError("Body moved after completing final diagonal cycle")
+    a,yaw_a=start;b,yaw_b=finish
+    dx,dy,dz=sub(b,a)
+    yaw=math.atan2(math.sin(yaw_b-yaw_a),math.cos(yaw_b-yaw_a))
+    if not all(map(math.isfinite,(dx,dy,dz,yaw))) or not (
+        .012*REPEATED_CYCLES<=dx<=.035*REPEATED_CYCLES and abs(dy)<=.020
+        and abs(dz)<=.015 and abs(yaw)<=.065 and abs(dx-total)<=.006
+    ):
+        raise RuntimeError(f"Cumulative native forward motion outside limits: dx={dx:.4f}, dy={dy:.4f}, yaw={yaw:.4f}")
+    return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw,
+            "sum_cycle_advance_m":total,"completed_cycles":len(cycles)}

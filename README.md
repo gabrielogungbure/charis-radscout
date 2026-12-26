@@ -8,7 +8,9 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.5.8 development — forward diagonal stepping.** Owner accepted v0.5.7 and all three previous workflows passed. [Single-cycle forward diagonal test](docs/FORWARD_DIAGONAL.md): 20 mm planned advance, measured foot placement, native body translation and final standing. Live CI pending; no continuous trot claim.
+**v0.5.9 development — repeated forward diagonal stepping.** [Three-cycle trial](docs/REPEATED_DIAGONAL.md): 60 mm planned travel, six paired lifts and placements, per-cycle native model displacement and cumulative foot advances. Support released once; four-foot recovery between pairs and cycles. 161 offline tests pass; live qualification pending. No continuous trot claim.
+
+**v0.5.8 — forward diagonal stepping.** Owner accepted the [single-cycle trial](docs/FORWARD_DIAGONAL.md); all four CI workflows passed. Measured native advance 22.85 mm, lateral drift 0.79 mm, and final stable standing verified.
 
 **v0.5.7 development — transient diagonal transfer.** Sustained 0.60 s diagonal hold failed both v0.5.5 and v0.5.6. The new explicit transient-only qualification tests both 0.20 s transfers with original clearance, support and recovery bounds; sustained balance remains unresolved. Live verification pending.
 

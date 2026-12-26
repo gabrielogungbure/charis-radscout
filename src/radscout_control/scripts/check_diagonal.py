@@ -20,22 +20,28 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M
 
 
 class DiagonalMonitor(BalanceMonitor):
     scope="diagonal"
 
 
-def trial(args,transient=False,forward=False):
+def trial(args,transient=False,forward=False,cycles=1):
+    if cycles not in (1,REPEATED_CYCLES) or (cycles!=1 and not forward):
+        raise ValueError("Only single-cycle qualification or three forward cycles supported")
+    repeated=cycles==REPEATED_CYCLES
+    radius=REPEATED_RADIUS_M if repeated else .075
     hold_s=PULSE_S if transient or forward else HOLD_S
-    scope=("unsupported forward diagonal step" if forward else
+    scope=("unsupported three-cycle forward diagonal step" if repeated else
+           "unsupported forward diagonal step" if forward else
            "unsupported stationary transient diagonal transfer" if transient else "unsupported stationary sustained diagonal lift")
-    parent=Path("log/radscout-diagonal-forward" if forward else
+    parent=Path("log/radscout-diagonal-repeated" if repeated else
+                "log/radscout-diagonal-forward" if forward else
                 "log/radscout-diagonal-pulse" if transient else "log/radscout-diagonal");parent.mkdir(parents=True,exist_ok=True)
     out=args.report_dir or Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
-    if any((out/p).exists() for p in ("summary.json","failure.json","arming.jsonl","stages.jsonl","lifts.jsonl","plan.json","placements.jsonl")):
+    if any((out/p).exists() for p in ("summary.json","failure.json","arming.jsonl","stages.jsonl","lifts.jsonl","plan.json","placements.jsonl","cycles.jsonl")):
         raise SystemExit("Refusing to overwrite prior diagonal support evidence")
     print(f"Diagonal evidence directory: {out.resolve()}",flush=True)
     print(f"Qualification: {scope}; measured clearance duration {hold_s:.2f} simulated s.",flush=True)
@@ -52,9 +58,15 @@ def trial(args,transient=False,forward=False):
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
     print(f"PASS: validated eight stages, centred COM on each diagonal support segment; 25 mm planned paired lift; {SWING_DURATION_S:.2f} s rise/lower.",flush=True)
+    if repeated:
+        print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once.",flush=True)
+        (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"relative_cycle":plan},indent=2)+"\n")
     rclpy.init()
     monitor=DiagonalMonitor()
-    if forward:monitor.scope="diagonal_forward"
+    if repeated:
+        monitor.scope="diagonal_repeated"
+        monitor.arena_radius=radius
+    elif forward:monitor.scope="diagonal_forward"
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True);worker.start()
@@ -83,7 +95,7 @@ def trial(args,transient=False,forward=False):
 
         def contacts(legs=LEGS):
             monitor.contacts.wait(legs,time.monotonic())
-            pose=guard(stream,radius=.075,yaw_limit=.08)
+            pose=guard(stream,radius=radius,yaw_limit=.08)
             check_pose(pose,legs)
             monitor.contact_last={"feet":list(legs),"sim_stamp_ns":pose.stamp_ns}
 
@@ -91,14 +103,21 @@ def trial(args,transient=False,forward=False):
         reference,initial_hold=hold_standing(node,stream,nominal,contacts,native_pose(stream),
                                              extra_guard=lambda pose:check_pose(pose,LEGS))
         monitor.reference=reference[0]
-        _,_,foot_reference,_,_=observation(node,stream,g,m,radius=.075,yaw_limit=.08)
+        _,_,foot_reference,_,_=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
         results=[]
         placements=[]
         all_stage_rows=[]
+        cycle_rows=[]
+        overall_start=reference
+        overall_feet=foot_reference
         pair_reference=foot_reference
+        cycle_index=1
+
+        def phase(label):
+            return f"CYCLE {cycle_index}/{cycles} — {label}" if repeated else label
 
         def execute(stage):
-            monitor.phase=stage.label
+            monitor.phase=phase(stage.label)
             required=stage.support if stage.kind in ("lift","lower") else LEGS
             contacts(required)
             poses=[];imus=[]
@@ -108,14 +127,14 @@ def trial(args,transient=False,forward=False):
                     imus.append(dict(monitor.latest))
             tracking=None
             try:
-                tracking=run_stage(node,stream,stage,poses,radius=.075,yaw_limit=.08,extra_guard=action_guard)
+                tracking=run_stage(node,stream,stage,poses,radius=radius,yaw_limit=.08,extra_guard=action_guard)
             finally:
-                row={"stage":stage.label,"required_support":required,"tracking_error_rad":tracking,
+                row={"cycle":cycle_index,"stage":stage.label,"required_support":required,"tracking_error_rad":tracking,
                      "pose_samples":poses,"imu_samples":imus}
                 log("stages.jsonl",row);all_stage_rows.append(row)
 
         def paired_hold(stage):
-            monitor.phase="HOLD — "+" + ".join(l.upper() for l in stage.swing)+" lifted"
+            monitor.phase=phase("HOLD — "+" + ".join(l.upper() for l in stage.swing)+" lifted")
             contacts(stage.support)
             window=LiftWindow(hold_s)
             previous=-1
@@ -125,7 +144,7 @@ def trial(args,transient=False,forward=False):
                 if time.monotonic()>deadline:
                     raise RuntimeError("Paired support hold deadline")
                 q,joint_stamp=node.fresh_state(joint_previous)
-                pose=guard(stream,previous,radius=.075,yaw_limit=.08)
+                pose=guard(stream,previous,radius=radius,yaw_limit=.08)
                 imu=check_pose(pose,stage.support)
                 if abs(pose.stamp_ns-joint_stamp)>250_000_000:
                     raise RuntimeError("Unsynchronised diagonal pose and measured joints")
@@ -137,7 +156,7 @@ def trial(args,transient=False,forward=False):
                     if forward and evidence["support_foot_drift_m"]>.012:
                         raise RuntimeError("Forward diagonal support feet drifted more than 12 mm")
                 except RuntimeError as exc:
-                    log("lifts.jsonl",{"stamp_ns":pose.stamp_ns,"status":"fail","reason":str(exc),
+                    log("lifts.jsonl",{"stamp_ns":pose.stamp_ns,"status":"fail","reason":str(exc),"cycle":cycle_index,
                         "pair":stage.swing,"xyz":pose.xyz,"imu_rpy":imu.rpy,"gyro_rad_s":imu.gyro,
                         "joint_stamp_ns":joint_stamp,"imu_stamp_ns":imu.stamp_ns,"measured_joints":q,
                         "estimated_feet_m":feet,"estimated_com_m":com,"contacts":status})
@@ -145,7 +164,7 @@ def trial(args,transient=False,forward=False):
                 error=max(abs(q[n]-v) for n,v in zip(JOINTS,stage.points[-1][1]))
                 if error>.08:
                     raise RuntimeError("Paired lift joint tracking error")
-                row={"pair":stage.swing,"xyz":pose.xyz,"imu_rpy":imu.rpy,"gyro_rad_s":imu.gyro,
+                row={"cycle":cycle_index,"pair":stage.swing,"xyz":pose.xyz,"imu_rpy":imu.rpy,"gyro_rad_s":imu.gyro,
                      "joint_stamp_ns":joint_stamp,"imu_stamp_ns":imu.stamp_ns,"joint_error_rad":error,
                      "estimated_feet_m":feet,"estimated_com_m":com,**evidence}
                 elapsed=window.record(pose.stamp_ns,row)
@@ -155,89 +174,132 @@ def trial(args,transient=False,forward=False):
                 if elapsed>=hold_s and len(window.rows)>=5:
                     break
                 time.sleep(.035)
-            result={"lifted":stage.swing,"supported":stage.support,**window.summary()}
-            print(f"PASS: {stage.label}; both feet estimated clearance >= {result['min_clearance_m']*1000:.1f} mm; "
+            result={"cycle":cycle_index,"lifted":stage.swing,"supported":stage.support,**window.summary()}
+            print(f"PASS: {phase(stage.label)}; both feet estimated clearance >= {result['min_clearance_m']*1000:.1f} mm; "
                   f"two named support contacts; {result['observations']} samples over {result['hold_sim_s']:.2f} simulated s.",flush=True)
             return result
 
-        for stage in stages:
-            if stage.kind=="align":
-                if forward:
-                    contacts()
-                    _,_,pair_reference,_,_=observation(node,stream,g,m,radius=.075,yaw_limit=.08)
-                else:
-                    pair_reference=foot_reference
-            execute(stage)
-            if stage.kind=="lift":
-                results.append(paired_hold(stage))
-            if stage.kind in ("lower","centre"):
+        for cycle_index in range(1,cycles+1):
+            if repeated:
+                monitor.reference=reference[0]
                 contacts()
-                xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=.075,yaw_limit=.08)
-                if margin(com,[feet[l] for l in LEGS])<.035:
-                    raise RuntimeError("Four-foot recovery COM margin too small")
-                if not forward and max(math.dist(feet[l],foot_reference[l]) for l in LEGS)>.025:
-                    raise RuntimeError("Excess estimated foot drift after paired lift")
-                if forward and stage.kind=="lower":
-                    try:
-                        measured=forward_placement(stage,feet,pair_reference)
-                    except RuntimeError as exc:
-                        log("placements.jsonl",{"stage":stage.label,"status":"fail","reason":str(exc),
-                            "measured_feet_m":feet,"reference_feet_m":pair_reference,"xyz":xyz,"rpy":rpy})
-                        raise
-                    placements.append({"pair":stage.swing,**measured})
-                    log("placements.jsonl",{"stage":stage.label,"status":"pass","measured_feet_m":feet,
-                        "reference_feet_m":pair_reference,"xyz":xyz,"rpy":rpy,**measured})
-                    print(f"PASS: {stage.label}; measured advances "+", ".join(
-                        f"{l.upper()} {v*1000:.1f} mm" for l,v in measured["advance_m"].items())+
-                        "; all four contacts.",flush=True)
-                if stage.kind=="centre":
-                    centre=native_pose(stream)
+                _,_,foot_reference,_,q0=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
+                if max(abs(q0[n]-nominal[n]) for n in JOINTS)>.08:
+                    raise RuntimeError("Cycle must start from recovered nominal joint stance")
+                start_stamp=stream.fresh(require_clock=True).stamp_ns
+                wall_start=time.monotonic()
+                print(f"Cycle {cycle_index}/{cycles}: starting unsupported diagonal sequence.",flush=True)
+            for stage in stages:
+                if stage.kind=="align":
                     if forward:
-                        # Verify actual body stays within the commanded forward envelope.
-                        expected=stage.body[0]
-                        if abs(centre[0][0]-reference[0][0]-expected)>.015 or abs(centre[0][1]-reference[0][1])>.012 or abs(centre[1]-reference[1])>.035:
-                            raise RuntimeError("Native body pose outside forward recovery envelope")
-                        target=dict(zip(JOINTS,stage.points[-1][1]))
+                        contacts()
+                        _,_,pair_reference,_,_=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
                     else:
-                        if math.dist(centre[0],reference[0])>.025 or abs(centre[1]-reference[1])>.035:
-                            raise RuntimeError("Native body drift after recovery")
-                        target=nominal
-                    if max(abs(q[n]-target[n]) for n in JOINTS)>.08:
-                        raise RuntimeError("Recovery joint return failed")
-                    print(f"PASS: {stage.label}; four foot contacts and {'planned stance' if forward else 'nominal stance'} restored.",flush=True)
-        if [tuple(r["lifted"]) for r in results]!=list(PAIRS):
+                        pair_reference=foot_reference
+                execute(stage)
+                if stage.kind=="lift":
+                    results.append(paired_hold(stage))
+                if stage.kind in ("lower","centre"):
+                    contacts()
+                    xyz,rpy,feet,com,q=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
+                    if margin(com,[feet[l] for l in LEGS])<.035:
+                        raise RuntimeError("Four-foot recovery COM margin too small")
+                    if not forward and max(math.dist(feet[l],foot_reference[l]) for l in LEGS)>.025:
+                        raise RuntimeError("Excess estimated foot drift after paired lift")
+                    if forward and stage.kind=="lower":
+                        try:
+                            measured=forward_placement(stage,feet,pair_reference)
+                        except RuntimeError as exc:
+                            log("placements.jsonl",{"cycle":cycle_index,"stage":stage.label,"status":"fail","reason":str(exc),
+                                "measured_feet_m":feet,"reference_feet_m":pair_reference,"xyz":xyz,"rpy":rpy})
+                            raise
+                        placements.append({"cycle":cycle_index,"pair":stage.swing,**measured})
+                        log("placements.jsonl",{"cycle":cycle_index,"stage":stage.label,"status":"pass","measured_feet_m":feet,
+                            "reference_feet_m":pair_reference,"xyz":xyz,"rpy":rpy,**measured})
+                        print(f"PASS: {phase(stage.label)}; measured advances "+", ".join(
+                            f"{l.upper()} {v*1000:.1f} mm" for l,v in measured["advance_m"].items())+
+                            "; all four contacts.",flush=True)
+                    if stage.kind=="centre":
+                        centre=native_pose(stream)
+                        if forward:
+                            # Verify actual body stays within the commanded forward envelope.
+                            expected=stage.body[0]
+                            if abs(centre[0][0]-reference[0][0]-expected)>.015 or abs(centre[0][1]-reference[0][1])>.012 or abs(centre[1]-reference[1])>.035:
+                                raise RuntimeError("Native body pose outside forward recovery envelope")
+                            target=dict(zip(JOINTS,stage.points[-1][1]))
+                        else:
+                            if math.dist(centre[0],reference[0])>.025 or abs(centre[1]-reference[1])>.035:
+                                raise RuntimeError("Native body drift after recovery")
+                            target=nominal
+                        if max(abs(q[n]-target[n]) for n in JOINTS)>.08:
+                            raise RuntimeError("Recovery joint return failed")
+                        print(f"PASS: {phase(stage.label)}; four foot contacts and {'planned stance' if forward else 'nominal stance'} restored.",flush=True)
+            if repeated:
+                # Last centre is an independently queried native model endpoint.
+                cycle_finish=centre
+                world=forward_world_result(reference,cycle_finish)
+                _,_,end_feet,_,_=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
+                advances={l:end_feet[l][0]-foot_reference[l][0] for l in LEGS}
+                if any(not .012<=v<=.035 for v in advances.values()) or any(
+                    abs(end_feet[l][1]-foot_reference[l][1])>.012 for l in LEGS):
+                    raise RuntimeError(f"Cycle {cycle_index}: all four feet must advance within bounds: {advances}")
+                cycle_lifts=[r for r in results if r["cycle"]==cycle_index]
+                cycle_places=[r for r in placements if r["cycle"]==cycle_index]
+                if [tuple(r["lifted"]) for r in cycle_lifts]!=list(PAIRS) or [tuple(r["pair"]) for r in cycle_places]!=list(PAIRS):
+                    raise RuntimeError("Both diagonal lifts and placements must pass in each cycle")
+                elapsed=(stream.fresh(require_clock=True).stamp_ns-start_stamp)/1e9
+                if elapsed<=0:
+                    raise RuntimeError("Nonadvancing cycle simulation time")
+                row={"cycle":cycle_index,"native_start":reference,"native_finish":cycle_finish,
+                     "estimated_foot_advances_m":advances,"active_sim_s":elapsed,
+                     "active_wall_s":time.monotonic()-wall_start,**world}
+                cycle_rows.append(row)
+                log("cycles.jsonl",row)
+                print(f"PASS: cycle {cycle_index}/{cycles}; native advance={world['native_forward_m']*1000:.1f} mm; "
+                      f"cumulative={(cycle_finish[0][0]-overall_start[0][0])*1000:.1f} mm.",flush=True)
+                reference=cycle_finish
+                monitor.reference=reference[0]
+        if [tuple(r["lifted"]) for r in results]!=list(PAIRS)*cycles:
             raise RuntimeError("Both distinct diagonal pairs must pass")
         monitor.phase="FINAL FOUR-FOOT HOLD"
         finish,held=hold_standing(node,stream,nominal,contacts,native_pose(stream),
                                  extra_guard=lambda pose:check_pose(pose,LEGS))
         world_result={}
         if forward:
-            if [tuple(p["pair"]) for p in placements]!=list(PAIRS):
+            if [tuple(p["pair"]) for p in placements]!=list(PAIRS)*cycles:
                 raise RuntimeError("Both diagonal pair placements must pass")
-            world_result=forward_world_result(reference,finish)
-            _,_,final_feet,_,_=observation(node,stream,g,m,radius=.075,yaw_limit=.08)
-            all_advances={l:final_feet[l][0]-foot_reference[l][0] for l in LEGS}
-            if any(not .012<=v<=.035 for v in all_advances.values()):
+            world_result=(repeated_forward_result(overall_start,finish,cycle_rows) if repeated else forward_world_result(reference,finish))
+            _,_,final_feet,_,_=observation(node,stream,g,m,radius=radius,yaw_limit=.08)
+            all_advances={l:final_feet[l][0]-overall_feet[l][0] for l in LEGS}
+            if any(not .012*cycles<=v<=.035*cycles for v in all_advances.values()):
                 raise RuntimeError(f"All four feet must finish ahead of start: {all_advances}")
-            if any(abs(final_feet[l][1]-foot_reference[l][1])>.012 for l in LEGS):
+            if any(abs(final_feet[l][1]-overall_feet[l][1])>(.020 if repeated else .012) for l in LEGS):
                 raise RuntimeError("Final estimated foot lateral drift exceeds bound")
             world_result["final_estimated_foot_advance_m"]=all_advances
+            if repeated:
+                active_sim=sum(c["active_sim_s"] for c in cycle_rows)
+                world_result.update(active_sim_s=active_sim,
+                    active_wall_s=sum(c["active_wall_s"] for c in cycle_rows),
+                    verified_avg_forward_mps=world_result["sum_cycle_advance_m"]/active_sim,
+                    cycles=cycle_rows)
             print(f"PASS: native world advance={world_result['native_forward_m']*1000:.1f} mm; "
                   f"lateral drift={world_result['native_lateral_m']*1000:+.1f} mm; 10 s standing hold verified.",flush=True)
         elif math.dist(finish[0],reference[0])>.025 or abs(finish[1]-reference[1])>.035:
             raise RuntimeError("Final native body drift outside stationary trial limit")
         summary={"status":"pass","scope":scope+"; not dynamic trot","required_hold_sim_s":hold_s,
                  "diagonal_lifts":results,"initial_hold":initial_hold,"final_hold":held,
-                 "native_body_drift_m":math.dist(finish[0],reference[0]),
-                 "native_heading_change_rad":finish[1]-reference[1],
+                 "native_body_drift_m":math.dist(finish[0],overall_start[0]),
+                 "native_heading_change_rad":finish[1]-overall_start[1],
                  "max_sampled_tilt_rad":max(abs(v) for r in all_stage_rows for s in r["imu_samples"] for v in s["imu_rpy"][:2]),
                  "pose_stream":stream.diagnostics(),"contact_source":"ros_stream","placements":placements,**world_result}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-        monitor.phase=("COMPLETE — forward travel and stable stand verified" if forward else
+        monitor.phase=("COMPLETE — three cycles and stable stand verified" if repeated else
+                       "COMPLETE — forward travel and stable stand verified" if forward else
                        "COMPLETE — transient diagonal pairs and stable stand" if transient else
                        "COMPLETE — both sustained diagonals and 10 s standing hold verified")
         monitor.publish()
-        print("PASS: RadScout unsupported single-cycle forward diagonal step." if forward else
+        print("PASS: RadScout unsupported three-cycle forward diagonal walk." if repeated else
+              "PASS: RadScout unsupported single-cycle forward diagonal step." if forward else
               "PASS: RadScout transient diagonal-pair transfer qualification (stationary)." if transient else
               "PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
         time.sleep(.6)

@@ -1,0 +1,46 @@
+"""Repeated-diagonal evidence rejects incomplete and discontinuous world motion."""
+import unittest
+from diagonal_core import repeated_forward_result, REPEATED_CYCLES
+
+
+def endpoint(x,y=0.,yaw=0.):
+    return ((x,y,.359),yaw)
+
+
+def trials(points):
+    return [{"cycle":i,"native_start":a,"native_finish":b}
+            for i,(a,b) in enumerate(zip(points,points[1:]),1)]
+
+
+class RepeatedDiagonalTests(unittest.TestCase):
+    def setUp(self):
+        self.points=[endpoint(0.),endpoint(.023,.001),endpoint(.045,.002),endpoint(.069,.003)]
+        self.rows=trials(self.points)
+
+    def test_valid_three_cycle_chain(self):
+        result=repeated_forward_result(self.points[0],self.points[-1],self.rows)
+        self.assertEqual(result["completed_cycles"],REPEATED_CYCLES)
+        self.assertAlmostEqual(result["native_forward_m"],.069)
+        self.assertAlmostEqual(result["sum_cycle_advance_m"],.069)
+
+    def test_missing_cycle_and_discontinuous_chain_rejected(self):
+        for rows in (self.rows[:2],[self.rows[0],self.rows[2],self.rows[1]],
+                     [self.rows[0],{**self.rows[1],"native_start":endpoint(.03)},self.rows[2]]):
+            with self.assertRaises(RuntimeError):
+                repeated_forward_result(self.points[0],self.points[-1],rows)
+
+    def test_each_cycle_requires_physical_progress(self):
+        points=[endpoint(0.),endpoint(.02),endpoint(.02),endpoint(.05)]
+        with self.assertRaises(RuntimeError):
+            repeated_forward_result(points[0],points[-1],trials(points))
+
+    def test_cumulative_drift_and_post_walk_motion_rejected(self):
+        points=[endpoint(0.),endpoint(.02,.009),endpoint(.04,.018),endpoint(.06,.027)]
+        with self.assertRaises(RuntimeError):
+            repeated_forward_result(points[0],points[-1],trials(points))
+        for finish in (endpoint(.08,.003),endpoint(.069,.003,.04),endpoint(float("nan"))):
+            with self.assertRaises(RuntimeError):
+                repeated_forward_result(self.points[0],finish,self.rows)
+
+
+if __name__=="__main__":unittest.main()

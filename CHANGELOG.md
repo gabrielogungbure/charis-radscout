@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.9 — Repeated unsupported forward diagonal stepping (development)
+
+- Owner accepted v0.5.8; all four CI workflows passed.
+- Repeat the qualified 20 mm cycle three times without resetting or restoring support. Retain all paired lift, placement, contact, IMU and nominal recovery checks.
+- Verify native displacement and estimated advances of all four feet per cycle, cumulative forward travel and final ten-second stand. Log native cycle boundaries and durations.
+- Expand the absolute trial arena only to 150 mm; keep cycle-local safety bounds. Add a separate checker, read-only panel status and dedicated CI; 161 offline tests pass. Live acceptance pending. No continuous dynamic trot claim.
+
 ## v0.5.8 — Unsupported forward diagonal step (development)
 
 - Owner accepted v0.5.7; all three previous CI workflows passed.

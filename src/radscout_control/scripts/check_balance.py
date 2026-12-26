@@ -37,6 +37,7 @@ STATUS_TOPIC="/radscout/balance/status"
 
 class BalanceMonitor(PoseSubscriber):
     scope="posture"
+    arena_radius=.075
 
     def __init__(self):
         super().__init__()
@@ -108,7 +109,7 @@ class BalanceMonitor(PoseSubscriber):
 
     def guard_sample(self,pose):
         imu=self.imu.checked(pose)
-        if not .33<=pose.xyz[2]<=.39 or abs(pose.rpy[2])>.08 or math.hypot(*pose.xyz[:2])>.075:
+        if not .33<=pose.xyz[2]<=.39 or abs(pose.rpy[2])>.08 or math.hypot(*pose.xyz[:2])>self.arena_radius:
             raise RuntimeError("Body height, translation or heading outside posture guard")
         if self.reference is not None and math.dist(pose.xyz[:2],self.reference[:2])>.05:
             raise RuntimeError("Translation exceeded stationary posture bound")
