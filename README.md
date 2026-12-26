@@ -8,7 +8,9 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.5.9 — repeated forward diagonal stepping (motion accepted, checker cleanup revision).** [Three-cycle trial](docs/REPEATED_DIAGONAL.md): three independent headless trials passed (66.9–67.2 mm travel); all five CI workflows passed. Owner GUI trial verified 68.5 mm forward, 2.1 mm lateral drift, six paired lifts/placements and stable ten-second standing. The owner also observed an executor shutdown race after the motion PASS. Cleanup revision stops and joins the monitor worker before destroying the executor, records cleanup evidence and emits the final PASS only after successful teardown. Gait parameters and acceptance limits unchanged. 166 offline tests pass; revised live verification pending. No continuous trot claim.
+**v0.6.0 development — faster diagonal transfers.** [Faster three-cycle trial](docs/FAST_DIAGONAL.md) raises the speed of four-foot alignment and recentering by shortening each transfer from 2.00 to 1.25 simulated s. Same 20 mm forward stride, 20 mm paired lift, 0.60/0.40 s rise/lower, 0.20 s measured hold, all position/IMU/contact limits. Require at least 15% improvement in measured cycle duration and average speed versus the fastest of three accepted v0.5.9 CI runs. 170 offline tests pass; live qualification pending. This remains discrete diagonal stepping, not a continuous trot.
+
+**v0.5.9 — repeated forward diagonal stepping accepted.** [Three-cycle trial](docs/REPEATED_DIAGONAL.md) and cleanup revision passed all five CI workflows, including three independent headless trials. Owner GUI accepted final cleanup commit: 68.0 mm forward, 2.2 mm lateral drift, 10 s stable standing and clean executor shutdown.
 
 **v0.5.8 — forward diagonal stepping.** Owner accepted the [single-cycle trial](docs/FORWARD_DIAGONAL.md); all four CI workflows passed. Measured native advance 22.85 mm, lateral drift 0.79 mm, and final stable standing verified.
 
@@ -47,7 +49,7 @@ The project starts with CPU/integrated-graphics-compatible experiments and verif
 | v0.3 | Controllers and repeatable standing stability |
 | v0.4 | Analytical IK, supported rehearsal, stable walking and stopping |
 | v0.5 | Locomotion reliability, improved gait and velocity control, then sensor integration and TF |
-| v0.6 | Mapping and navigation |
+| v0.6 | Faster locomotion qualification, then mapping and navigation |
 | v0.7 | Synthetic survey and inspection data |
 | v0.8 | Supervised autonomous inspection mission |
 | v0.9 | Constrained Physical AI experiments |

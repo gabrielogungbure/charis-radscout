@@ -1,7 +1,7 @@
 name: RadScout forward diagonal step qualification
 on:
   push:
-    branches: [main, 'feat/v0.5.8-forward-diagonal', 'feat/v0.5.9-repeated-diagonal']
+    branches: [main, 'feat/v0.5.8-forward-diagonal', 'feat/v0.5.9-repeated-diagonal', 'feat/v0.6.0-faster-diagonal']
     paths:
       - 'src/**'
       - 'scripts/check_diagonal_forward.sh'

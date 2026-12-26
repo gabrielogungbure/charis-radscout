@@ -78,7 +78,8 @@ class BalanceMonitor(PoseSubscriber):
     def publish(self):
         # Publish status only from verified samples; stale data is never called live.
         data={"scope":self.scope,"phase":self.phase,"command_rad":self.command,"contact_source":self.contact_source,
-              "contact_last":self.contact_last,"sample":self.latest}
+              "contact_last":self.contact_last,"sample":self.latest,
+              "walk_metrics":getattr(self,"walk_metrics",None)}
         try:
             pose=self.buffer.fresh(timeout=0.,require_clock=True)
             imu=self.imu.checked(pose)

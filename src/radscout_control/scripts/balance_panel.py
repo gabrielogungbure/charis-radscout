@@ -69,24 +69,33 @@ def main():
         live=data.get("live")
         fresh=bool(data) and time.monotonic()-node.received<=1.5
         state.set(data.get("phase","Waiting for explicit balance test"))
-        repeated=data.get("scope")=="diagonal_repeated"
+        fast=data.get("scope")=="diagonal_fast"
+        repeated=data.get("scope")=="diagonal_repeated" or fast
         forward=data.get("scope")=="diagonal_forward" or repeated
         diagonal=data.get("scope")=="diagonal" or forward
-        heading.set("RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
+        heading.set("RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
         root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
-        scope.set("Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
+        scope.set("Read-only · faster four-foot transitions" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
-        xyz=(live or data.get("sample") or {}).get("xyz")
+        xyz=((live if fresh else None) or data.get("sample") or {}).get("xyz")
         goal=60 if repeated else 20
         command.set((f"World X: {xyz[0]*1000:+.1f} mm · planned travel: {goal} mm" if xyz else f"Planned travel: {goal} mm") if forward else "Stationary paired lift · no forward target" if diagonal else (
             "Commanded roll/pitch: "+ " / ".join(f"{math.degrees(a):+.2f}°" for a in data["command_rad"]) if data.get("command_rad") else "Commanded roll/pitch: —"))
+        timing=data.get("walk_metrics") or {}
+        if repeated and timing:
+            speed=timing.get("verified_avg_forward_mps")
+            stat=f"Cycles: {timing['completed_cycles']}/{timing['total_cycles']} · {timing['active_sim_s']:.1f} sim s"
+            if speed is not None:stat+=f" · {speed*1000:.2f} mm/s"
+            scope.set(stat+" · "+("faster transfers" if fast else "standard transfers"))
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
+        attitude=None
         if not fresh or not live:
             last=data.get("sample")
             if last and last.get("imu_rpy") and last.get("xyz"):
                 r,p,_=last["imu_rpy"];z=last["xyz"][2]
+                attitude=(r,p)
                 for v,val in zip(variables,(f"{math.degrees(r):+.2f}°",f"{math.degrees(p):+.2f}°",f"{z:.3f} m")):v.set(val)
                 freshness.set("LAST VERIFIED measurement — live telemetry ended")
             else:
@@ -94,9 +103,11 @@ def main():
                 freshness.set("Last status only — no live measurement" if data else "No status stream")
         else:
             r,p,_=live["rpy"];z=live["xyz"][2]
+            attitude=(r,p)
             for v,val in zip(variables,(f"{math.degrees(r):+.2f}°",f"{math.degrees(p):+.2f}°",f"{z:.3f} m")):v.set(val)
             freshness.set(f"Live IMU · angular rate {math.hypot(*live['gyro']):.3f} rad/s")
-            for i,(label,value) in enumerate((("ROLL",r),("PITCH",p))):
+        if attitude is not None:
+            for i,(label,value) in enumerate(zip(("ROLL","PITCH"),attitude)):
                 y=height*(.29+.44*i);cx=width*.54;half=width*.35
                 chart.create_text(12,y,text=label,anchor="w",fill="#dce4e8")
                 chart.create_line(cx-half,y,cx+half,y,fill="#647783",width=2)

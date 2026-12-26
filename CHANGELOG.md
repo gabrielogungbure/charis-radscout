@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0 — Faster four-foot transfers (development)
+
+- Owner accepted final v0.5.9 cleanup commit: 68.0 mm native forward travel, 2.2 mm lateral drift, stable 10 s standing and clean shutdown; all five CI workflows passed.
+- Add a separate faster diagonal profile and checker; shorten each four-foot align/centre phase from 2.00 s to 1.25 s while preserving accepted swing geometry and timing, all lift/placement/contact and body motion safety limits.
+- Compare independently verified travel and active simulation duration to the fastest accepted v0.5.9 CI trial (34.88 s, 67.31 mm, 1.930 mm/s). Require at least 15% shorter duration and 15% greater measured mean speed.
+- Display measured cycle count, duration and mean speed, and retain the last verified attitude indicators at completion rather than clearing them. Preserve standard repeated walk and all earlier checks. 170 offline tests pass; three new live trials and regression workflows pending.
+
 ## v0.5.9 — Repeated unsupported forward diagonal stepping (motion accepted; cleanup revision)
 
 - Owner accepted v0.5.8; all four CI workflows passed.

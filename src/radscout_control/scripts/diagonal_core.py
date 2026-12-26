@@ -16,6 +16,13 @@ SWING_DURATION_S=.65  # reduced exposure to unstable diagonal support; original 
 REPEATED_LIFT_M=.020
 REPEATED_RISE_S=.60
 REPEATED_LOWER_S=.40
+BASE_TRANSFER_S=2.0
+FAST_TRANSFER_S=1.25
+# Fastest accepted v0.5.9 headless run, commit bcd1d220; see FAST_DIAGONAL.md.
+BASELINE_ACTIVE_SIM_S=34.88
+BASELINE_SPEED_MPS=.06731/34.88
+MAX_FAST_ACTIVE_SIM_S=.85*BASELINE_ACTIVE_SIM_S
+MIN_FAST_SPEED_MPS=1.15*BASELINE_SPEED_MPS
 PLAN_LINE_LIMIT_M=.001
 MAX_BODY_SHIFT_M=.040
 MAX_JOINT_SPEED=.85
@@ -69,12 +76,15 @@ class DiagonalStage:
     peak_joint_rad_s:float
 
 
-def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False):
+def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False,fast=False):
     """One bounded lift/step per diagonal; four-foot recovery between pairs."""
     if step_m not in (0.,FORWARD_STEP_M):
         raise ValueError("Only stationary or 20 mm forward diagonal qualification supported")
     if repeated and step_m!=FORWARD_STEP_M:
         raise ValueError("Repeated timing is forward-only")
+    if fast and not repeated:
+        raise ValueError("Fast transfer timing is restricted to the repeated forward trial")
+    transfer=FAST_TRANSFER_S if fast else BASE_TRANSFER_S
     lift_height=REPEATED_LIFT_M if repeated else LIFT_M
     rise=REPEATED_RISE_S if repeated else SWING_DURATION_S
     lower=REPEATED_LOWER_S if repeated else SWING_DURATION_S
@@ -91,7 +101,7 @@ def plan_diagonal(g,m,nominal,step_m=0.,*,repeated=False):
         finish_centre=((index+1)*step_m/2,0.,BODY_HEIGHT_M)
         placed={l:(p[0]+(step_m if l in swing else 0.),p[1],p[2]) for l,p in current.items()}
         lifted={l:(p[0],p[1],p[2]+(lift_height if l in swing else 0.)) for l,p in placed.items()}
-        for kind,target,duration in (("align",current,2.),("lift",lifted,rise),("lower",placed,lower),("centre",placed,2.)):
+        for kind,target,duration in (("align",current,transfer),("lift",lifted,rise),("lower",placed,lower),("centre",placed,transfer)):
             start_body,start_feet=body,feet
             end_body=finish_centre if kind=="centre" else aligned_body(g,m,target,support,start_centre)
             samples=[];line_errors=[];margins=[];peak=0.
@@ -234,3 +244,25 @@ def repeated_forward_result(start,finish,cycles):
         raise RuntimeError(f"Cumulative native forward motion outside limits: dx={dx:.4f}, dy={dy:.4f}, yaw={yaw:.4f}")
     return {"native_forward_m":dx,"native_lateral_m":dy,"native_height_change_m":dz,"native_heading_change_rad":yaw,
             "sum_cycle_advance_m":total,"completed_cycles":len(cycles)}
+
+def fast_timing_result(cycles):
+    """Reject speed claims without three valid independently measured cycles."""
+    if len(cycles)!=REPEATED_CYCLES:
+        raise RuntimeError("Fast timing requires three complete cycles")
+    total=sim=wall=0.
+    for i,row in enumerate(cycles,1):
+        if row.get("cycle")!=i:
+            raise RuntimeError("Fast timing cycle sequence invalid")
+        measured=forward_world_result(row["native_start"],row["native_finish"])
+        dt,wt=row["active_sim_s"],row["active_wall_s"]
+        if not all(map(math.isfinite,(dt,wt))) or min(dt,wt)<=0 or dt<4*FAST_TRANSFER_S+2*(REPEATED_RISE_S+REPEATED_LOWER_S+PULSE_S)-.10:
+            raise RuntimeError("Missing or invalid measured cycle duration")
+        total+=measured["native_forward_m"];sim+=dt;wall+=wt
+    speed=total/sim
+    metrics={"active_sim_s":sim,"active_wall_s":wall,"verified_avg_forward_mps":speed,
+        "baseline_active_sim_s":BASELINE_ACTIVE_SIM_S,"baseline_verified_avg_forward_mps":BASELINE_SPEED_MPS,
+        "time_reduction_fraction":1-sim/BASELINE_ACTIVE_SIM_S,
+        "speed_gain_fraction":speed/BASELINE_SPEED_MPS-1}
+    if sim>MAX_FAST_ACTIVE_SIM_S or speed<MIN_FAST_SPEED_MPS:
+        raise RuntimeError(f"Measured speed improvement not sufficient: {sim:.2f} sim s, {speed*1000:.2f} mm/s; need <= {MAX_FAST_ACTIVE_SIM_S:.2f} s and >= {MIN_FAST_SPEED_MPS*1000:.2f} mm/s")
+    return metrics

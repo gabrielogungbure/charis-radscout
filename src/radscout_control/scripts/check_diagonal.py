@@ -20,23 +20,27 @@ from check_step import supported_pose, guard, run_stage, observation
 from teleop_operator import verify_release_bridge, arm_and_settle, native_pose, hold_standing
 from leg_kinematics import LEGS, JOINTS, load_geometries
 from quasistatic_step import mass_properties, com_body, world_point, margin
-from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M
+from diagonal_core import plan_diagonal, lift_evidence, LiftWindow, HOLD_S, PAIRS, SWING_DURATION_S, PULSE_S, FORWARD_STEP_M, forward_placement, forward_world_result, repeated_forward_result, REPEATED_CYCLES, REPEATED_RADIUS_M, REPEATED_RISE_S, REPEATED_LOWER_S, REPEATED_LIFT_M, LIFT_M, FAST_TRANSFER_S, BASE_TRANSFER_S, fast_timing_result
 
 
 class DiagonalMonitor(BalanceMonitor):
     scope="diagonal"
 
 
-def trial(args,transient=False,forward=False,cycles=1):
+def trial(args,transient=False,forward=False,cycles=1,fast=False):
     if cycles not in (1,REPEATED_CYCLES) or (cycles!=1 and not forward):
         raise ValueError("Only single-cycle qualification or three forward cycles supported")
     repeated=cycles==REPEATED_CYCLES
+    if fast and not repeated:
+        raise ValueError("Fast transfer trial requires three forward cycles")
     radius=REPEATED_RADIUS_M if repeated else .075
     hold_s=PULSE_S if transient or forward else HOLD_S
-    scope=("unsupported three-cycle forward diagonal step" if repeated else
+    scope=("unsupported faster three-cycle forward diagonal step" if fast else
+           "unsupported three-cycle forward diagonal step" if repeated else
            "unsupported forward diagonal step" if forward else
            "unsupported stationary transient diagonal transfer" if transient else "unsupported stationary sustained diagonal lift")
-    parent=Path("log/radscout-diagonal-repeated" if repeated else
+    parent=Path("log/radscout-diagonal-fast" if fast else
+                "log/radscout-diagonal-repeated" if repeated else
                 "log/radscout-diagonal-forward" if forward else
                 "log/radscout-diagonal-pulse" if transient else "log/radscout-diagonal");parent.mkdir(parents=True,exist_ok=True)
     out=args.report_dir or Path(tempfile.mkdtemp(prefix="run-",dir=parent))
@@ -52,19 +56,20 @@ def trial(args,transient=False,forward=False,cycles=1):
     nominal=json.loads((share/"config/nominal_pose.json").read_text())["joint_positions"]
     root=ET.fromstring(xacro.process_file(str(share/"urdf/radscout.urdf.xacro")).toxml())
     g,m=load_geometries(root),mass_properties(root)
-    stages=plan_diagonal(g,m,nominal,FORWARD_STEP_M if forward else 0.,repeated=repeated)
+    stages=plan_diagonal(g,m,nominal,FORWARD_STEP_M if forward else 0.,repeated=repeated,fast=fast)
     plan=[{"label":s.label,"swing":s.swing,"support":s.support,"body":s.body,"feet":s.feet,
            "max_planned_line_error_m":s.max_line_error_m,"min_four_foot_margin_m":s.min_four_foot_margin_m,
            "peak_joint_rad_s":s.peak_joint_rad_s,"duration_s":s.points[-1][0]} for s in stages]
     (out/"plan.json").write_text(json.dumps(plan,indent=2)+"\n")
     print(f"PASS: validated eight stages, centred COM on each diagonal support segment; {(REPEATED_LIFT_M if repeated else LIFT_M)*1000:.0f} mm planned paired lift; {REPEATED_RISE_S if repeated else SWING_DURATION_S:.2f} s rise; {REPEATED_LOWER_S if repeated else SWING_DURATION_S:.2f} s lower.",flush=True)
     if repeated:
-        print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once.",flush=True)
-        (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"relative_cycle":plan},indent=2)+"\n")
+        print(f"Walking plan: {cycles} cycles; {cycles*FORWARD_STEP_M*1000:.0f} mm planned travel; support released once; four-foot transfers {FAST_TRANSFER_S if fast else BASE_TRANSFER_S:.2f} s.",flush=True)
+        (out/"plan.json").write_text(json.dumps({"cycles":cycles,"planned_travel_m":cycles*FORWARD_STEP_M,"four_foot_transfer_s":FAST_TRANSFER_S if fast else BASE_TRANSFER_S,"relative_cycle":plan},indent=2)+"\n")
     rclpy.init()
     monitor=DiagonalMonitor()
     if repeated:
-        monitor.scope="diagonal_repeated"
+        monitor.scope="diagonal_fast" if fast else "diagonal_repeated"
+        monitor.walk_metrics={"completed_cycles":0,"total_cycles":cycles,"active_sim_s":0.,"verified_avg_forward_mps":None}
         monitor.arena_radius=radius
     elif forward:monitor.scope="diagonal_forward"
     executor=SingleThreadedExecutor()
@@ -266,6 +271,9 @@ def trial(args,transient=False,forward=False,cycles=1):
                 log("cycles.jsonl",row)
                 print(f"PASS: cycle {cycle_index}/{cycles}; native advance={world['native_forward_m']*1000:.1f} mm; "
                       f"cumulative={(cycle_finish[0][0]-overall_start[0][0])*1000:.1f} mm.",flush=True)
+                active=sum(c["active_sim_s"] for c in cycle_rows)
+                monitor.walk_metrics={"completed_cycles":cycle_index,"total_cycles":cycles,"active_sim_s":active,
+                    "verified_avg_forward_mps":sum(c["native_forward_m"] for c in cycle_rows)/active}
                 reference=cycle_finish
                 monitor.reference=reference[0]
         if [tuple(r["lifted"]) for r in results]!=list(PAIRS)*cycles:
@@ -291,6 +299,10 @@ def trial(args,transient=False,forward=False,cycles=1):
                     active_wall_s=sum(c["active_wall_s"] for c in cycle_rows),
                     verified_avg_forward_mps=world_result["sum_cycle_advance_m"]/active_sim,
                     cycles=cycle_rows)
+                if fast:
+                    timing=fast_timing_result(cycle_rows)
+                    world_result.update(timing)
+                    print(f"PASS: faster transfer timing: {timing['active_sim_s']:.2f} sim s; {timing['verified_avg_forward_mps']*1000:.2f} mm/s; time reduction={100*timing['time_reduction_fraction']:.1f}%; speed gain={100*timing['speed_gain_fraction']:.1f}%.",flush=True)
             print(f"PASS: native world advance={world_result['native_forward_m']*1000:.1f} mm; "
                   f"lateral drift={world_result['native_lateral_m']*1000:+.1f} mm; 10 s standing hold verified.",flush=True)
         elif math.dist(finish[0],reference[0])>.025 or abs(finish[1]-reference[1])>.035:
@@ -302,7 +314,8 @@ def trial(args,transient=False,forward=False,cycles=1):
                  "max_sampled_tilt_rad":max(abs(v) for r in all_stage_rows for s in r["imu_samples"] for v in s["imu_rpy"][:2]),
                  "pose_stream":stream.diagnostics(),"contact_source":"ros_stream","placements":placements,**world_result}
         (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-        monitor.phase=("COMPLETE — three cycles and stable stand verified" if repeated else
+        monitor.phase=("COMPLETE — faster walking and stable stand verified" if fast else
+                       "COMPLETE — three cycles and stable stand verified" if repeated else
                        "COMPLETE — forward travel and stable stand verified" if forward else
                        "COMPLETE — transient diagonal pairs and stable stand" if transient else
                        "COMPLETE — both sustained diagonals and 10 s standing hold verified")
@@ -332,7 +345,8 @@ def trial(args,transient=False,forward=False,cycles=1):
         else:
             (out/"cleanup.json").write_text(json.dumps({"status":"pass","monitor_worker_joined":True})+"\n")
             print("PASS: monitor worker joined before ROS executor shutdown.",flush=True)
-    print("PASS: RadScout unsupported three-cycle forward diagonal walk." if repeated else
+    print("PASS: RadScout unsupported faster three-cycle diagonal walk." if fast else
+              "PASS: RadScout unsupported three-cycle forward diagonal walk." if repeated else
               "PASS: RadScout unsupported single-cycle forward diagonal step." if forward else
               "PASS: RadScout transient diagonal-pair transfer qualification (stationary)." if transient else
               "PASS: RadScout unsupported diagonal-pair lift qualification (stationary).",flush=True)
