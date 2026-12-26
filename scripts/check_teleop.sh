@@ -17,7 +17,13 @@ GAIT="${1:-compact}"
 QUALIFICATION=false
 [[ "$GAIT" != adaptive ]] || QUALIFICATION=true
 mkdir -p log/radscout-teleop-ci
-OUT="$(mktemp -d "$ROOT/log/radscout-teleop-ci/run-XXXXXX")"
+if [[ -n "${RADSCOUT_REPORT_DIR:-}" ]]; then
+    OUT="$RADSCOUT_REPORT_DIR"
+    mkdir -p "$OUT"
+    [[ -z "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo "Evidence directory must be empty."; exit 2; }
+else
+    OUT="$(mktemp -d "$ROOT/log/radscout-teleop-ci/run-XXXXXX")"
+fi
 echo "Teleop CI evidence: $OUT"
 SIM=""
 cleanup() {

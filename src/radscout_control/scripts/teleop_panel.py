@@ -52,7 +52,8 @@ def main():
     style.configure("Metric.TLabel",foreground=teal,font=("DejaVu Sans",19,"bold"))
     style.configure("TButton",padding=8,font=("DejaVu Sans",11,"bold"))
     outer=ttk.Frame(root,padding=16);outer.pack(fill="both",expand=True)
-    ttk.Label(outer,text="RadScout teleoperation",style="Head.TLabel").pack(anchor="w")
+    title=tk.StringVar(value="RadScout teleoperation")
+    ttk.Label(outer,textvariable=title,style="Head.TLabel").pack(anchor="w")
     state=tk.StringVar(value="Waiting for simulator")
     ttk.Label(outer,textvariable=state,wraplength=680).pack(anchor="w",pady=(4,8))
     stats=ttk.Frame(outer);stats.pack(fill="x")
@@ -69,6 +70,12 @@ def main():
     ttk.Label(adaptive_frame,textvariable=contacts,wraplength=730).pack(anchor="w")
     ttk.Label(adaptive_frame,textvariable=feedback,wraplength=730).pack(anchor="w")
     adaptive_visible=[False]
+    survey_frame=ttk.Frame(outer)
+    survey_line=tk.StringVar(value="Waiting for verified survey endpoints")
+    survey_log=tk.StringVar(value="")
+    ttk.Label(survey_frame,textvariable=survey_line,foreground=teal,wraplength=720).pack(anchor="w")
+    ttk.Label(survey_frame,textvariable=survey_log,wraplength=720).pack(anchor="w")
+    survey_visible=[False]
     body=ttk.Frame(outer);body.pack(fill="both",expand=True,pady=10)
     drive=ttk.Frame(body);drive.pack(side="left",fill="y",padx=(0,12))
     ttk.Label(drive,text="Drive controls · speed").pack(anchor="w")
@@ -167,16 +174,28 @@ def main():
     def draw(d):
         path.delete("all")
         w,h=path.winfo_width(),path.winfo_height()
-        cx,cy=w/2,h/2;scale=max(1.,min(w,h)/4.5)
+        cx,cy=w/2,h/2
+        survey=d.get("survey")
+        if survey:
+            measured=survey.get("points",[])
+            extent=max([.45]+[max(abs(p[0]),abs(p[1]))*1.25 for p in measured])
+            scale=max(1.,min(w,h)/(2.3*extent))
+        else:
+            scale=max(1.,min(w,h)/4.5)
         project=lambda x,y:(cx+scale*x,cy-scale*y)
         r=ARENA_RADIUS_M*scale
         path.create_oval(cx-r,cy-r,cx+r,cy+r,outline="#53636d",dash=(5,4))
         path.create_line(cx-r,cy,cx+r,cy,fill="#34444f")
         path.create_line(cx,cy-r,cx,cy+r,fill="#34444f")
-        path.create_text(10,10,text="WORLD PATH  ·  +X →",anchor="nw",fill="#cad4db",font=("DejaVu Sans",10))
+        path.create_text(10,10,text=(f"SURVEY MAP · +X → · {scale:.0f} px/m" if survey else "WORLD PATH  ·  +X →"),anchor="nw",fill="#cad4db",font=("DejaVu Sans",10))
         points=d.get("path",[])
         if len(points)>1:
             path.create_line(*[v for p in points for v in project(*p)],fill=teal,width=2)
+        if survey:
+            for sx,sy,value in survey.get("points",[]):
+                x,y=project(sx,sy)
+                color="#ff9d43" if value>=.60 else "#66ddcb"
+                path.create_oval(x-7,y-7,x+7,y+7,fill=color,outline="#1c2933")
         p=d.get("xyz")
         yaw=d.get("yaw_deg")
         if p is not None and yaw is not None:
@@ -215,6 +234,17 @@ def main():
         n=d.get("native")
         m=d.get("metrics") or {}
         metric.set(f"Gait: {d.get('gait','—')} | Last cycle: {m.get('last_cycle_sim_s',0.):.2f} sim s | {m.get('verified_translation_mps',0.):.4f} m/s | sway {1000*m.get('measured_sway_m',0.):.1f} mm\nLast verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
+        survey=d.get("survey")
+        if survey and not survey_visible[0]:
+            title.set("RadScout supervised inspection")
+            root.title("RadScout | Inspection")
+            survey_frame.pack(fill="x",pady=(8,0),before=body)
+            survey_visible[0]=True
+        if survey:
+            latest=survey.get("latest")
+            if latest:
+                survey_line.set(f"{'SYNTHETIC SURVEY' if fresh else 'LAST RECORDED SURVEY'} · Index {latest['synthetic_index']:.3f} · {latest['band']} · Peak {survey['peak_index']:.3f} · {survey['samples']} samples")
+            survey_log.set("Relative index only (not dose) · CSV: "+survey["csv_path"])
         a=d.get("adaptive")
         if a and not adaptive_visible[0]:
             adaptive_frame.pack(fill="x",pady=(10,0),before=body)

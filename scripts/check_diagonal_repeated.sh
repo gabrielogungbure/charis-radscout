@@ -10,7 +10,13 @@ if timeout 8s gz service -l | grep -Fxq '/world/radscout_standing/control'; then
     echo "Close any existing RadScout standing simulation."; exit 2
 fi
 mkdir -p log/radscout-diagonal-repeated-ci
-OUT="$(mktemp -d "$ROOT/log/radscout-diagonal-repeated-ci/run-XXXXXX")"
+if [[ -n "${RADSCOUT_REPORT_DIR:-}" ]]; then
+    OUT="$RADSCOUT_REPORT_DIR"
+    mkdir -p "$OUT"
+    [[ -z "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo "Evidence directory must be empty."; exit 2; }
+else
+    OUT="$(mktemp -d "$ROOT/log/radscout-diagonal-repeated-ci/run-XXXXXX")"
+fi
 SIM=""
 cleanup() {
     rc=$?

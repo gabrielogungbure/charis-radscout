@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.6.1 — Wider diagonal strides (development)
+## v0.7.0 — Integrated inspection (development)
+
+- Owner reported that the v0.6.1 GUI trial halted at the second diagonal landing despite all seven CI workflows passing. Retain that experimental profile and guard unchanged. Stop making experimental diagonal qualification a dependency for the inspection platform. Use the previously owner-tested compact teleoperation gait.
+- Add supervised inspection launch, measured endpoint-linked deterministic synthetic field, map annotations, live last-sample/peak status and CSV evidence. No physical radiation-dose model, autonomous navigation, LiDAR or real hardware claim. No changes to motion geometry, control, recovery guard or safety limits.
+- Add a single build-and-test command with an automated compact-gait out-and-back survey, motion watchdog, explicit stop, native displacement, position/frame/stamp and CSV/telemetry cross-checks. Optional full regression suite and separately reported wider-diagonal experiment. Archive evidence even on failure. Dedicated integrated CI plus existing teleop regression.
+
+## v0.6.1 — Wider diagonal strides (experimental, owner GUI failed)
 
 - Owner accepted final v0.6.0 GUI qualification with 68.5 mm native advance, 2.4 mm lateral drift, 30.90 active simulated seconds and 2.22 mm/s; 18.3% shorter duration and 23.1% speed gain versus the matched standard trial. All six CI workflows passed.
 - Add distinct 25 mm diagonal stride (three cycles, planned 75 mm) with identical faster-profile phase timings, lift height, joint-rate, contact, IMU, support margin, native pose, foot lateral drift and standing gates. Reposition the projection seed for the second pair 10 mm rearward to reduce the wider plan's cycle-local peak excursion while keeping the COM on the planned support segment. Derive a wide-only radial cycle bound from the increase in sampled planned excursion (about 3.9 mm over the previous 50 mm), retaining the same residual allowance and a hard 55 mm cap; initial/final standing and all previous profiles keep 50 mm. Require at least 75 mm independently verified final body travel and 20 mm per paired placement, 22 mm per cycle body advance. Record measured speed, not an unmatched cross-environment speed gate. Dedicated three-trial CI and existing regressions.

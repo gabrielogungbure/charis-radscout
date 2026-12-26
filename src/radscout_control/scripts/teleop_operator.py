@@ -38,6 +38,7 @@ from balance_core import ImuBuffer
 from adaptive_core import adapt_stage, feedback_trim, QUALIFICATION_BIAS, qualification_metrics
 from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
+from survey_core import SurveyRecorder
 from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics, drive_profile, local_point
 
 CMD_TOPIC="/cmd_vel"
@@ -79,6 +80,7 @@ class Monitor(PoseSubscriber):
         self.stop_srv=self.create_service(Trigger,STOP,self.stop)
         self.path=[]
         self.native=None
+        self.survey=None
         self.metrics={}
         self.executing_cycle=None
         self.create_timer(.10,self.update)
@@ -166,6 +168,7 @@ class Monitor(PoseSubscriber):
                               "required_support":list(self.required_support),"contact_states":self.contacts.snapshot(),
                               "stage":self.stage_label,"last_contacts":self.last_contacts,
                               "qualification":self.qualification,"qualification_result":self.recovery}
+        if self.survey is not None:data["survey"]=self.survey.snapshot()
         self.pub.publish(String(data=json.dumps(data,allow_nan=False)))
 
     def contact_publishers(self):
@@ -399,6 +402,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",default="")
     p.add_argument("--gait",choices=("crawl","compact","adaptive"),default="compact")
+    p.add_argument("--survey",choices=("true","false"),default="false")
     p.add_argument("--qualification",choices=("true","false"),default="false")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     if args.qualification=="true" and args.gait!="adaptive":p.error("Qualification requires adaptive gait")
@@ -408,7 +412,7 @@ def main():
     parent.mkdir(parents=True,exist_ok=True)
     out=Path(args.report_dir) if args.report_dir else Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
-    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json","arming.jsonl")):
+    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json","arming.jsonl","survey.csv")):
         raise SystemExit("Refusing to overwrite teleop evidence")
     print(f"Teleop evidence directory: {out.resolve()}",flush=True)
     def append(name,data):
@@ -434,6 +438,7 @@ def main():
     rclpy.init()
     gate=DriveGate()
     monitor=Monitor(gate,args.gait,args.qualification=="true")
+    if args.survey=="true":monitor.survey=SurveyRecorder(out/"survey.csv")
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -441,6 +446,11 @@ def main():
     stream=monitor.buffer
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
+    def survey_endpoint(cycle,reference):
+        if monitor.survey is not None:
+            sample=stream.fresh(require_clock=True)
+            row=monitor.survey.record(cycle,sample.stamp_ns,reference[0],sample.xyz)
+            print(f"SURVEY: sample {row['sample_index']}; synthetic index={row['synthetic_index']:.3f}; {row['band']}.",flush=True)
     try:
         node.verify_controllers()
         supported_pose(stream)
@@ -483,6 +493,7 @@ def main():
         reference,summary=hold_standing(node,stream,nominal,contact_check,reference,extra_guard=monitor.adaptive_guard if monitor.imu else None)
         monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
         append("events.jsonl",{"event":"ready","contact_source":source,"hold":summary,"xyz":reference[0]})
+        survey_endpoint(0,reference)
         gate.ready()
         print("READY: unsupported stable standing verified.",flush=True)
         total_travel=0.
@@ -521,6 +532,7 @@ def main():
                 monitor.metrics={"last_advance_m":row["native_advance_m"],"last_turn_deg":row["native_turn_deg"],
                                  "total_travel_m":total_travel,"last_cycle_sim_s":row["sim_s"],"verified_translation_mps":row["verified_translation_mps"],"measured_sway_m":row["measured_sway_m"],"max_sampled_roll_pitch_rad":row["max_sampled_roll_pitch_rad"]}
                 if monitor.imu: monitor.stage_label="Cycle complete"
+                survey_endpoint(n,reference)
                 gate.finish_cycle()
                 monitor.executing_cycle=None
                 print(f"PASS: cycle {n} {cmd.direction}; native advance={row['native_advance_m']*1000:.1f} mm; signed turn={row['native_turn_deg']:.2f} deg; {row['sim_s']:.2f} sim s; verified translation={row['verified_translation_mps']:.4f} m/s; sway={row['measured_sway_m']*1000:.1f} mm.",flush=True)
