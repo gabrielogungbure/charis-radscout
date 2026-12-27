@@ -12,6 +12,7 @@ PAIRS=(("fl","rr"),("fr","rl"))
 PERIOD=1.60
 DUTY=.65
 LIFT=.025
+REAR_LIFT=.032
 TARGET=.055
 MIN_SPEED=.050
 RAMP_CYCLES=2
@@ -54,6 +55,9 @@ class Feedback:
     pitch:float=0.
     yaw:float=0.
     height:float=0.
+    observed_roll:float=0.
+    observed_pitch:float=0.
+    observed_yaw:float=0.
 
 def feedback(prior,rpy,gyro,height,dt):
     """PD attitude trim, proportional height trim, finite and slew limited."""
@@ -67,7 +71,11 @@ def feedback(prior,rpy,gyro,height,dt):
           clip(.55*(height-HEIGHT),.010))
     prev=(prior.roll,prior.pitch,prior.yaw,prior.height)
     alpha=1-math.exp(-dt/.12)
-    return Feedback(*(a+clip(alpha*(b-a),limit*dt) for a,b,limit in zip(prev,goal,(.30,.30,.25,.06))))
+    command=tuple(a+clip(alpha*(b-a),limit*dt) for a,b,limit in zip(prev,goal,(.30,.30,.25,.06)))
+    # Swing placement lives in the gravity-aligned frame, not the
+    # corrective stance attitude. Predict the short servo horizon.
+    observed=tuple(clip(v+.06*w,.10) for v,w in zip(rpy,gyro))
+    return Feedback(*command,*observed)
 
 class Gait:
     def __init__(self,g,m,nominal,speed=TARGET):
@@ -78,7 +86,7 @@ class Gait:
 
     def targets(self,t,trim=Feedback()):
         if not math.isfinite(t):raise ValueError("Invalid gait time")
-        if max(abs(trim.roll),abs(trim.pitch))>.055001 or abs(trim.yaw)>.045001 or abs(trim.height)>.010001:
+        if max(abs(trim.roll),abs(trim.pitch))>.055001 or abs(trim.yaw)>.045001 or abs(trim.height)>.010001 or max(abs(trim.observed_roll),abs(trim.observed_pitch),abs(trim.observed_yaw))>.100001:
             raise ValueError("Unbounded trim")
         a=envelope(t)
         if a==0:return dict(self.feet)
@@ -94,7 +102,7 @@ class Gait:
                 # at both ends; smooth reversal, zero touchdown vertical rate.
                 tangent=-self.speed*PERIOD*(1-DUTY)
                 x=-stroke/2+stroke*smooth(u)+tangent*(2*u**3-3*u*u+u)
-                z=LIFT*math.sin(math.pi*u)**2
+                z=(REAR_LIFT if l.startswith("r") else LIFT)*math.sin(math.pi*u)**2
             x0,y0,z0=self.feet[l]
             feet[l]=(x0+a*(x+self.com[0]),y0,z0+a*z)
         # Feedforward lateral COM alignment during the two-foot interval.
@@ -107,11 +115,20 @@ class Gait:
             crossing=p[1]+slope*(self.com[0]-p[0])
             u=(phase(swing[0],t)-DUTY)/(1-DUTY)
             shift=clip(-.75*crossing*math.sin(math.pi*u)**2,.016)*a
-        c,s=math.cos(a*trim.yaw),math.sin(a*trim.yaw)
         result={}
         for l,(x,y,z) in feet.items():
             y+=shift;z+=a*trim.height
-            result[l]=rx(ry((c*x+s*y,-s*x+c*y,z),-a*trim.pitch),-a*trim.roll)
+            # Support targets apply body-restoring PD. Swing targets cancel
+            # the measured attitude to retain gravity-frame clearance. A
+            # smooth blend avoids changing the stance target at touchdown.
+            p=phase(l,t)
+            u=(p-DUTY)/(1-DUTY)
+            w=smooth(min(u/.25,(1-u)/.25,1.)) if l in swing else 0.
+            roll=a*((1-w)*trim.roll+w*trim.observed_roll)
+            pitch=a*((1-w)*trim.pitch+w*trim.observed_pitch)
+            yaw=a*((1-w)*trim.yaw+w*trim.observed_yaw)
+            c,s=math.cos(yaw),math.sin(yaw)
+            result[l]=rx(ry((c*x+s*y,-s*x+c*y,z),-pitch),-roll)
         return result
 
     def joints(self,t,trim=Feedback()):
@@ -127,10 +144,10 @@ class Gait:
             # Check all corner trims for IK reachability (actual rate checked online).
             if k%10==0:
                 for sign in (-1,1):
-                    self.joints(t,Feedback(sign*.055,-sign*.055,sign*.045,sign*.010))
+                    self.joints(t,Feedback(sign*.055,-sign*.055,sign*.045,sign*.010,sign*.10,-sign*.10,sign*.10))
         if peak>DESIGN_RATE or math.dist(last,self.nominal)>1e-8:
             raise ValueError(f"Dynamic plan exceeds design limit or fails closure: {peak:.3f}")
-        return {"target_mps":self.speed,"period_s":PERIOD,"duty":DUTY,"lift_m":LIFT,
+        return {"target_mps":self.speed,"period_s":PERIOD,"duty":DUTY,"lift_m":LIFT,"rear_lift_m":REAR_LIFT,
                 "duration_s":DURATION,"steady_cycles":STEADY_CYCLES,"peak_feedforward_joint_rad_s":peak,
                 "joint_rate_limit_rad_s":MAX_RATE}
 
@@ -168,7 +185,7 @@ class Evidence:
                 and support<=contacts and min(clearance[l] for l in pair)>=MIN_CLEARANCE):
                 self.windows[key].append(t)
         row={"sim_s":t,"xyz":xyz,"rpy":rpy,"gyro":gyro,"estimated_clearance_m":clearance,"positive_contacts":sorted(contacts),"tracking_error_rad":tracking,
-             "trim":{"roll":trim.roll,"pitch":trim.pitch,"yaw":trim.yaw,"height":trim.height}}
+             "trim":{"roll":trim.roll,"pitch":trim.pitch,"yaw":trim.yaw,"height":trim.height,"observed_roll":trim.observed_roll,"observed_pitch":trim.observed_pitch,"observed_yaw":trim.observed_yaw}}
         self.rows.append(row);return row
     def summary(self):
         checks=[]

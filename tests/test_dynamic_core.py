@@ -1,4 +1,5 @@
 import math
+from quasistatic_step import world_point
 import unittest
 import test_quasistatic_step as fixtures
 from dynamic_core import (Gait, Feedback, Evidence, feedback, envelope, phase, swing_pair, limit_target,
@@ -26,6 +27,16 @@ class DynamicTests(unittest.TestCase):
         self.assertLess(f.roll,0);self.assertGreater(f.pitch,0);self.assertLess(f.yaw,0)
         self.assertLess(f.height,0);self.assertLessEqual(abs(f.roll),.30*.04)
         with self.assertRaises(ValueError):feedback(f,(.17,0.,0.),(0.,0.,0.),.35,.04)
+    def test_swing_attitude_is_compensated_not_doubled(self):
+        t=(RAMP_CYCLES+.825)*PERIOD
+        observed=(.030,-.040,0.)
+        trim=Feedback(-.025,.030,0.,0.,*observed)
+        targets=self.gait.targets(t,trim)
+        f=world_point(targets["fl"],(0.,0.,.3594),observed)
+        r=world_point(targets["rr"],(0.,0.,.3594),observed)
+        self.assertGreater(f[2]-.028,.020)
+        self.assertGreater(r[2]-.028,.027)
+
     def test_target_slew_guard(self):
         a=(0.,)*12;b=(1.,)*12
         q=limit_target(a,b,.04)
