@@ -107,7 +107,7 @@ def trial(args):
             # Replan a short horizon every advancing simulation interval.
             # A finite look-ahead compensates position-servo lag; no queued
             # long open-loop action can continue after a guard failure.
-            target=gait.joints(t+.08,trim)
+            target=gait.joints(t+.06,trim)
             command=limit_target(last_command,target,dt)
             msg=JointTrajectory();msg.joint_names=list(JOINTS)
             msg.points=[JointTrajectoryPoint(positions=list(command),time_from_start=Duration(nanosec=40_000_000))]
@@ -158,7 +158,7 @@ def trial(args):
             "pose_stream":stream.diagnostics(),"speed_target_achieved":steady_speed>=MIN_SPEED}
         (out/"summary.json").write_text(json.dumps(summary,indent=2,allow_nan=False)+"\n")
         print(f"MEASURED: native forward {advance:.3f} m; active avg {avg:.4f} m/s; steady {steady_speed:.4f} m/s; lateral {lateral:+.3f} m.",flush=True)
-        if not .25<=advance<=1.05 or abs(lateral)>.08 or abs(held[1])>.08 or avg<.025 or steady_speed<.035:
+        if not .25<=advance<=1.05 or abs(lateral)>.08 or abs(held[1])>.08 or avg<.025 or steady_speed<MIN_SPEED:
             summary["status"]="fail"
             (out/"summary.json").write_text(json.dumps(summary,indent=2,allow_nan=False)+"\n")
             raise RuntimeError("Dynamic motion/performance outside qualification bounds")
