@@ -1,7 +1,7 @@
-name: RadScout integrated inspection acceptance
+name: RadScout integrated navigation and inspection acceptance
 on:
   push:
-    branches: [main, 'feat/v0.7.0-inspection-integration']
+    branches: [main, 'feat/v0.7.0-inspection-integration', 'feat/v0.8.0-navigation-integration']
     paths: ['src/**', 'scripts/**', 'tests/**', '.github/workflows/inspection.yml']
   pull_request:
     branches: [main]
@@ -43,7 +43,7 @@ jobs:
             "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
             --output "$archive"
           tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
-      - name: Run combined offline, build and inspection mission acceptance
+      - name: Run combined offline, build and navigation mission acceptance
         run: bash scripts/run_acceptance.sh
       - name: Preserve diagnostics
         if: always()

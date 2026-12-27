@@ -39,6 +39,8 @@ from adaptive_core import adapt_stage, feedback_trim, QUALIFICATION_BIAS, qualif
 from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
 from survey_core import SurveyRecorder
+from navigation_core import cycle_reason
+from navigation_ros import NavigationRecorder
 from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics, drive_profile, local_point
 
 CMD_TOPIC="/cmd_vel"
@@ -81,6 +83,7 @@ class Monitor(PoseSubscriber):
         self.path=[]
         self.native=None
         self.survey=None
+        self.navigation=None
         self.metrics={}
         self.executing_cycle=None
         self.create_timer(.10,self.update)
@@ -169,6 +172,7 @@ class Monitor(PoseSubscriber):
                               "stage":self.stage_label,"last_contacts":self.last_contacts,
                               "qualification":self.qualification,"qualification_result":self.recovery}
         if self.survey is not None:data["survey"]=self.survey.snapshot()
+        if self.navigation is not None:data["navigation"]=self.navigation.snapshot()
         self.pub.publish(String(data=json.dumps(data,allow_nan=False)))
 
     def contact_publishers(self):
@@ -402,9 +406,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",default="")
     p.add_argument("--gait",choices=("crawl","compact","adaptive"),default="compact")
+    p.add_argument("--navigation",choices=("true","false"),default="false")
     p.add_argument("--survey",choices=("true","false"),default="false")
     p.add_argument("--qualification",choices=("true","false"),default="false")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
+    if args.navigation=="true" and args.gait!="compact":p.error("Navigation requires compact gait")
     if args.qualification=="true" and args.gait!="adaptive":p.error("Qualification requires adaptive gait")
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the isolated RadScout teleop launch")
@@ -412,7 +418,7 @@ def main():
     parent.mkdir(parents=True,exist_ok=True)
     out=Path(args.report_dir) if args.report_dir else Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
-    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json","arming.jsonl","survey.csv")):
+    if any((out/f).exists() for f in ("cycles.jsonl","events.jsonl","plans.json","failure.json","arming.jsonl","survey.csv","navigation.jsonl","occupancy.pgm")):
         raise SystemExit("Refusing to overwrite teleop evidence")
     print(f"Teleop evidence directory: {out.resolve()}",flush=True)
     def append(name,data):
@@ -439,6 +445,7 @@ def main():
     gate=DriveGate()
     monitor=Monitor(gate,args.gait,args.qualification=="true")
     if args.survey=="true":monitor.survey=SurveyRecorder(out/"survey.csv")
+    if args.navigation=="true":monitor.navigation=NavigationRecorder(monitor,out)
     executor=SingleThreadedExecutor()
     executor.add_node(monitor)
     worker=threading.Thread(target=executor.spin,daemon=True)
@@ -447,6 +454,9 @@ def main():
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
     released=False
     def survey_endpoint(cycle,reference):
+        if monitor.navigation is not None:
+            sample=stream.fresh(require_clock=True)
+            monitor.navigation.record(cycle,sample.stamp_ns,reference[0],reference[1],sample.xyz,sample.rpy[2])
         if monitor.survey is not None:
             sample=stream.fresh(require_clock=True)
             row=monitor.survey.record(cycle,sample.stamp_ns,reference[0],sample.xyz)
@@ -505,7 +515,12 @@ def main():
                 if math.dist(sample.xyz,reference[0])>.015 or abs(angle_delta(sample.rpy[2],reference[1]))>.025:
                     raise RuntimeError("Body drifted during idle")
             # A new motion is admitted atomically only at a completed cycle boundary.
-            cmd=gate.next_cycle(can_start_cycle(sample.xyz))
+            admit=None
+            if monitor.navigation is not None:
+                def admit(command):
+                    return cycle_reason(monitor.navigation.snapshot(),sample.xyz,sample.rpy[2],
+                                        command.direction,gate.completed)
+            cmd=gate.next_cycle(can_start_cycle(sample.xyz),admit=admit)
             if cmd is not None:
                 n=gate.snapshot()["cycles"]+1
                 if state in ("READY","STOPPED"):

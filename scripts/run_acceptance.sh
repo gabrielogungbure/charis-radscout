@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build once, exercise an automated inspection, optionally run regression/experimental suites.
+# Build once, exercise an automated navigation and inspection, optionally run regression/experimental suites.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -56,8 +56,9 @@ run_step() {
 [[ -f /opt/ros/jazzy/setup.bash ]] || { echo "ROS 2 Jazzy is required."; exit 2; }
 run_step offline required python3 -B -m unittest discover -s tests || exit 1
 run_step build required bash -c 'source /opt/ros/jazzy/setup.bash && colcon build --symlink-install' || exit 1
-run_step inspection required env RADSCOUT_REPORT_DIR="$RUN/inspection" RADSCOUT_GUI="$GUI" bash scripts/check_inspection.sh || true
+run_step navigation required env RADSCOUT_REPORT_DIR="$RUN/navigation" RADSCOUT_GUI="$GUI" bash scripts/check_navigation.sh || true
 if [[ "$FULL" == true ]]; then
+    run_step inspection_regression required env RADSCOUT_REPORT_DIR="$RUN/inspection" bash scripts/check_inspection.sh || true
     run_step compact_regression required env RADSCOUT_REPORT_DIR="$RUN/compact" bash scripts/check_teleop.sh compact || true
     run_step adaptive_regression required env RADSCOUT_REPORT_DIR="$RUN/adaptive" bash scripts/check_teleop.sh adaptive || true
     run_step balance_regression required env RADSCOUT_REPORT_DIR="$RUN/balance" bash scripts/check_balance.sh || true

@@ -23,9 +23,10 @@ IMU_NAME = "body_imu"
 
 
 from walk_profile import get_profile, PROFILES
+from navigation_core import BOXES
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False, adaptive=False):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False, adaptive=False, navigation=False):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -146,6 +147,20 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             # View from -Y towards +Y, so world +X is screen-right.
             camera.text=(f"{target/2} -2.25 1.50 0 0.52 1.57079632679" if target>=1.
                          else f"{target/2} -1.85 1.25 0 0.52 1.57079632679")
+    if navigation:
+        if not teleop or adaptive:raise ValueError("Navigation requires compact teleoperation world")
+        for box in BOXES:
+            obstacle=ET.SubElement(world,"model",name=box.name)
+            ET.SubElement(obstacle,"static").text="true"
+            ET.SubElement(obstacle,"pose").text=f"{box.x} {box.y} {box.height/2} 0 0 0"
+            solid=ET.SubElement(obstacle,"link",name="solid")
+            for kind in ("collision","visual"):
+                item=ET.SubElement(solid,kind,name=kind)
+                ET.SubElement(ET.SubElement(ET.SubElement(item,"geometry"),"box"),"size").text=f"{box.sx} {box.sy} {box.height}"
+                if kind=="visual":
+                    mat=ET.SubElement(item,"material")
+                    ET.SubElement(mat,"ambient").text="0.72 0.36 0.13 1"
+                    ET.SubElement(mat,"diffuse").text="0.72 0.36 0.13 1"
     return tree
 
 
@@ -173,6 +188,7 @@ def main():
     parser.add_argument('--teleop', action='store_true')
     parser.add_argument('--balance', action='store_true')
     parser.add_argument('--adaptive', action='store_true')
+    parser.add_argument('--navigation', action='store_true')
     parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
     parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
@@ -185,7 +201,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance,adaptive=args.adaptive)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance,adaptive=args.adaptive,navigation=args.navigation)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

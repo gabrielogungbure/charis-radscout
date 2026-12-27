@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.7.0 — Integrated inspection (development)
+## v0.8.0 — Navigation and inspection (development)
+ 
+- Preserve the owner-qualified compact gait. Build static industrial obstacle collisions and matching ideal CPU planar range observations at verified endpoints.
+- Publish LaserScan and OccupancyGrid, record occupancy PGM and evidence, reject an occupied or unknown straight corridor, gate each bounded motion cycle independently.
+- Combined supervised clear and blocked waypoint acceptance, watchdog, verified retreat and synthetic survey. No native LiDAR, dynamic obstacle, detour or SLAM claim. 185 offline tests; live qualification pending.
+
+## v0.7.0 — Integrated inspection (owner accepted)
 
 - Owner reported that the v0.6.1 GUI trial halted at the second diagonal landing despite all seven CI workflows passing. Retain that experimental profile and guard unchanged. Stop making experimental diagonal qualification a dependency for the inspection platform. Use the previously owner-tested compact teleoperation gait.
 - Add supervised inspection launch, measured endpoint-linked deterministic synthetic field, map annotations, live last-sample/peak status and CSV evidence. No physical radiation-dose model, autonomous navigation, LiDAR or real hardware claim. No changes to motion geometry, control, recovery guard or safety limits.

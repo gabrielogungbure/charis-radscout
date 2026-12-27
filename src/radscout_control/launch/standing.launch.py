@@ -34,6 +34,9 @@ def configure(context):
     balance = LaunchConfiguration("balance").perform(context).lower()
     if balance not in ("true","false") or (balance=="true" and (teleop=="true" or walk_course=="true" or pose_stream!="true")):
         raise ValueError("balance requires an isolated pose stream, without walking")
+    navigation=LaunchConfiguration("navigation").perform(context).lower()
+    if navigation not in ("false","true") or (navigation=="true" and teleop!="true"):
+        raise ValueError("Navigation requires teleoperation")
     adaptive=LaunchConfiguration("adaptive").perform(context).lower()
     if adaptive not in ("true","false") or (adaptive=="true" and (teleop!="true" or balance=="true")):
         raise ValueError("Adaptive sensor mode requires teleoperation")
@@ -65,6 +68,8 @@ def configure(context):
             command.append("--teleop")
         if balance=="true":
             command.append("--balance")
+        if navigation=="true":
+            command.append("--navigation")
         if adaptive=="true":
             command.append("--adaptive")
         subprocess.run(command, check=True, timeout=90)
@@ -163,6 +168,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui_engine", default_value="ogre2", description="GUI rendering engine: ogre2 or ogre"),
         DeclareLaunchArgument("pose_stream", default_value="false", description="Publish the simulator body pose for step acceptance"),
         DeclareLaunchArgument("walk_profile",default_value="short",description="Course profile: short, wide, long, reverse, left or right"),
+        DeclareLaunchArgument("navigation",default_value="false"),
         DeclareLaunchArgument("adaptive",default_value="false"),
         DeclareLaunchArgument("balance",default_value="false",description="Isolated IMU posture-control experiment"),
         DeclareLaunchArgument("teleop",default_value="false",description="Open driving arena; no target distance"),

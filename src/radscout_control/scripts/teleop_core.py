@@ -196,15 +196,19 @@ class DriveGate:
             if self.last is not None and now-self.last>TIMEOUT_S:
                 self._stop("Command timeout")
 
-    def next_cycle(self,can_start=True):
+    def next_cycle(self,can_start=True,admit=None):
         """Atomically admit exactly one new cycle, or transition to stable hold."""
         with self.lock:
             self.tick()
             if self.state=="RUNNING":
                 if can_start and self.desired is not None:
-                    self.active=self.desired
-                    return self.active
-                self._stop("Arena boundary" if not can_start else "No current command")
+                    reason=admit(self.desired) if admit else None
+                    if not reason:
+                        self.active=self.desired
+                        return self.active
+                    self._stop(reason)
+                else:
+                    self._stop("Arena boundary" if not can_start else "No current command")
             if self.state=="STOP_PENDING":
                 self.state="HOLDING"
                 self.detail=f"{self.stop_reason}; verifying standing"
@@ -213,6 +217,12 @@ class DriveGate:
                 if not can_start:
                     self._stop("Arena boundary")
                     self.detail="Arena boundary reached; end this session and relaunch"
+                    return None
+                reason=admit(self.desired) if admit else None
+                if reason:
+                    self._stop(reason)
+                    self.stop_reason=reason
+                    self.detail=reason
                     return None
                 self.active=self.desired
                 self.state="RUNNING"
