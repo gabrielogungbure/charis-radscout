@@ -6,12 +6,14 @@ cd "$ROOT"
 GUI=false
 FULL=false
 EXPERIMENTAL=false
+DYNAMIC=false
 for arg in "$@"; do
     case "$arg" in
       --gui) GUI=true ;;
+      --dynamic) DYNAMIC=true ;;
       --full) FULL=true ;;
       --experimental) EXPERIMENTAL=true ;;
-      --help) echo "Usage: bash scripts/run_acceptance.sh [--gui] [--full] [--experimental]"; exit 0 ;;
+      --help) echo "Usage: bash scripts/run_acceptance.sh [--gui] [--dynamic] [--full] [--experimental]"; exit 0 ;;
       *) echo "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
@@ -56,7 +58,11 @@ run_step() {
 [[ -f /opt/ros/jazzy/setup.bash ]] || { echo "ROS 2 Jazzy is required."; exit 2; }
 run_step offline required python3 -B -m unittest discover -s tests || exit 1
 run_step build required bash -c 'source /opt/ros/jazzy/setup.bash && colcon build --symlink-install' || exit 1
-run_step mission required env RADSCOUT_REPORT_DIR="$RUN/mission" RADSCOUT_GUI="$GUI" bash scripts/check_mission.sh || true
+if [[ "$DYNAMIC" == true ]]; then
+    run_step dynamic required env RADSCOUT_REPORT_DIR="$RUN/dynamic" RADSCOUT_GUI="$GUI" bash scripts/check_dynamic.sh || true
+else
+    run_step mission required env RADSCOUT_REPORT_DIR="$RUN/mission" RADSCOUT_GUI="$GUI" bash scripts/check_mission.sh || true
+fi
 if [[ "$FULL" == true ]]; then
     run_step navigation_regression required env RADSCOUT_REPORT_DIR="$RUN/navigation" bash scripts/check_navigation.sh || true
     run_step inspection_regression required env RADSCOUT_REPORT_DIR="$RUN/inspection" bash scripts/check_inspection.sh || true

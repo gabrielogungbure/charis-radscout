@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.0 — Continuous dynamic gait qualification
+
+- Add bounded continuous diagonal gait on the original position-controlled robot. Each stance leg moves continuously rearward under the body; swing legs advance in alternating diagonal pairs. Smooth ramp-up/down and bounded online roll/pitch/yaw and height feedback.
+- Dedicated isolated flat-floor trial with actual independently corroborated native travel, advancing pose/IMU/joint samples, named positive foot contacts, estimated paired lift clearance and 10 s standing recovery.
+- Preserve validated v0.9.2 mission/crawl and all prior tests; dynamic trial is opt-in. This is a kinematic closed-loop gait, not torque-controlled MPC, real hardware or obstacle-qualified trotting.
+
 ## v0.9.2 — Faster continuous mission mobility
 
 - Keep standard gait and mission selectable. Stream bounded compact cycles through the static corridor using an independent drive-side waypoint gate; hold for ten seconds only at waypoint, return, pause, abort, or watchdog stop.

@@ -69,13 +69,14 @@ def main():
         live=data.get("live")
         fresh=bool(data) and time.monotonic()-node.received<=1.5
         state.set(data.get("phase","Waiting for explicit balance test"))
+        dynamic=data.get("scope")=="dynamic"
         wide=data.get("scope")=="diagonal_wide"
         fast=data.get("scope")=="diagonal_fast" or wide
         repeated=data.get("scope")=="diagonal_repeated" or fast
         forward=data.get("scope")=="diagonal_forward" or repeated
         diagonal=data.get("scope")=="diagonal" or forward
-        heading.set("RadScout wider diagonal walk" if wide else "RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
-        root.title("RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
+        heading.set("RadScout dynamic gait" if dynamic else "RadScout wider diagonal walk" if wide else "RadScout faster diagonal walk" if fast else "RadScout repeated diagonal walk" if repeated else "RadScout forward diagonal step" if forward else "RadScout diagonal support" if diagonal else "RadScout posture feedback")
+        root.title("RadScout | Dynamic gait" if dynamic else "RadScout | Diagonal support" if diagonal else "RadScout | Posture feedback")
         scope.set("Read-only · wider diagonal stride" if wide else "Read-only · faster four-foot recovery" if fast else "Read-only · three forward diagonal cycles" if repeated else "Read-only · one forward diagonal cycle" if forward else "Read-only · unsupported diagonal lift trial" if diagonal else "Read-only · four-foot stationary simulation test")
         chart.delete("all")
         width=max(1,chart.winfo_width());height=max(1,chart.winfo_height())
@@ -89,6 +90,12 @@ def main():
             stat=f"Cycles: {timing['completed_cycles']}/{timing['total_cycles']} · {timing['active_sim_s']:.1f} sim s"
             if speed is not None:stat+=f" · {speed*1000:.2f} mm/s"
             scope.set(stat+" · "+("25 mm stride" if wide else "faster recovery" if fast else "standard transfers"))
+        if dynamic and timing:
+            rate=timing.get("verified_avg_forward_mps")
+            live_rate=timing.get("streamed_forward_mps")
+            command.set(f"Travel: {timing.get('forward_m',0.)*100:.1f} cm · target {timing.get('target_mps',.055)*100:.1f} cm/s")
+            scope.set(f"Cycles: {timing['completed_cycles']}/{timing['total_cycles']} · {timing['active_sim_s']:.1f} sim s · "+
+                      (f"Verified average: {rate*100:.2f} cm/s" if rate is not None else f"Streamed average: {(live_rate or 0.)*100:.2f} cm/s"))
         evidence=data.get("contact_last")
         foot.set(f"Last verified contacts: {', '.join(l.upper() for l in evidence['feet'])} · {data.get('contact_source')}" if evidence else "Contact evidence: waiting")
         attitude=None

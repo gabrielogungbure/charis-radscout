@@ -1,0 +1,57 @@
+name: RadScout dynamic gait qualification
+on:
+  push:
+    branches: ['feat/v0.10.0-dynamic-gait']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dynamic:
+    strategy:
+      fail-fast: false
+      matrix:
+        speed: ['0.055', '0.065']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: ros:jazzy-ros-base-noble
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      RADSCOUT_DYNAMIC_SPEED: ${{ matrix.speed }}
+    steps:
+      - name: Install Jazzy and Harmonic controller stack
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates \
+            ros-jazzy-ament-cmake ros-jazzy-xacro python3-colcon-common-extensions \
+            ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
+            ros-jazzy-ros2-control ros-jazzy-joint-state-broadcaster ros-jazzy-joint-trajectory-controller \
+            ros-jazzy-robot-state-publisher ros-jazzy-gz-tools-vendor ros-jazzy-sdformat-vendor \
+            ros-jazzy-ros-gz-interfaces ros-jazzy-std-srvs python3-tk
+      - name: Retrieve exact triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
+      - name: Run combined offline, build and dynamic gait acceptance
+        run: bash scripts/run_acceptance.sh --dynamic
+      - name: Preserve diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radscout-dynamic-${{ matrix.speed }}
+          path: log/radscout-acceptance/
+          if-no-files-found: ignore
+          retention-days: 14
+
