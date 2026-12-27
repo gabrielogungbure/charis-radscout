@@ -15,8 +15,36 @@ TIMEOUT=.8
 RAMP=2*PERIOD
 ARENA=2.
 START_RADIUS=1.65
+MAX_JOINT_POSE_SKEW_NS=25_000_000
+MAX_FEEDBACK_WAIT_S=1.5
 CMD_TOPIC="/radscout/dynamic/cmd_vel"
 PREFIX="/radscout/dynamic"
+
+def align_feedback(pose, previous_joint, next_joint, next_pose, clock=time.monotonic):
+    """Match advancing samples without extrapolation or raising tracking limits.
+
+    next_joint(after_stamp, timeout) must deliver an advancing joint sample;
+    next_pose(after_stamp) delivers an independently checked advancing pose.
+    Skip whichever stream is older, never compare a queued old joint sample
+    to a newer body pose/gait phase. Bound skew in simulated time and waiting
+    in wall time; the outer loop independently checks gaps and all limits.
+    """
+    deadline=clock()+MAX_FEEDBACK_WAIT_S
+    q=None;stamp=previous_joint
+    while clock()<deadline:
+        if q is None or stamp<pose.stamp_ns-MAX_JOINT_POSE_SKEW_NS:
+            after=max(stamp,pose.stamp_ns-MAX_JOINT_POSE_SKEW_NS-1)
+            q,stamp=next_joint(after,max(.001,deadline-clock()))
+            if stamp<=after:raise RuntimeError("Nonadvancing joint feedback")
+        if clock()>=deadline:break
+        skew=stamp-pose.stamp_ns
+        if abs(skew)<=MAX_JOINT_POSE_SKEW_NS:
+            return pose,q,stamp
+        if skew>MAX_JOINT_POSE_SKEW_NS:
+            old=pose.stamp_ns;pose=next_pose(old)
+            if pose.stamp_ns<=old:raise RuntimeError("Nonadvancing body feedback")
+    raise RuntimeError("Could not synchronise advancing joint and pose feedback")
+
 
 def angle_delta(a,b):return math.atan2(math.sin(a-b),math.cos(a-b))
 

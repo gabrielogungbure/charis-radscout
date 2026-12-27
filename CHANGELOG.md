@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.1 — Dynamic feedback synchronisation
+
+- Owner accepted all seven v0.11.0 automated motion sessions, but a manual fast restart exceeded the unchanged 0.20 rad guard (0.213 rad). Evidence shows recurring rear-left swing tracking lag; exact old joint timing was not recorded.
+- Dynamic-only latest-sample joint subscriber and advancing pose/joint alignment within 25 ms, instead of allowing 150 ms of timestamp difference. Preserve all physical limits, gains, speed presets and gait geometry. Log the actual failed sample, joint identity, time skew and separate command/expected targets.
+- Add short fast start, verified stop and sustained fast restart to the combined qualification. Previous fixed-gait and crawl/mission configurations remain unchanged.
+
 ## v0.11.0 — Interactive dynamic drive
 
 - Preserve owner-accepted v0.10 forward trajectory and legacy crawl/mission. Generalize continuous oscillator for signed body-frame translation and rotation, with bounded speed presets, live feedback and rate limits.

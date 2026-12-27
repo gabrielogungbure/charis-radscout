@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Lease-supervised interactive dynamic drive, isolated simulation world only."""
+from copy import copy
 import json
 import math
 import signal
@@ -11,6 +12,7 @@ import xml.etree.ElementTree as ET
 import rclpy
 from rclpy.executors import SingleThreadedExecutor, ExternalShutdownException, ShutdownException
 from rclpy.signals import SignalHandlerOptions
+from rclpy.qos import qos_profile_sensor_data
 from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Twist
@@ -27,7 +29,7 @@ from leg_kinematics import JOINTS, LEGS, load_geometries
 from quasistatic_step import mass_properties
 from dynamic_core import (Feedback, feedback, measured_feet, limit_target, PERIOD, DUTY, DT,
     MAX_TILT, MAX_GYRO, MAX_YAW, MIN_CLEARANCE, PAIRS, FOOT_RADIUS, phase)
-from dynamic_drive_core import Gate, Oscillator, DriveGait, angle_delta, CMD_TOPIC, PREFIX, ARENA, START_RADIUS
+from dynamic_drive_core import Gate, Oscillator, DriveGait, angle_delta, CMD_TOPIC, PREFIX, ARENA, START_RADIUS, align_feedback
 from pose_stream import HoldRecorder
 
 
@@ -113,9 +115,10 @@ def trial(args):
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor()
     executor=SingleThreadedExecutor();executor.add_node(monitor)
     stream=monitor.buffer;worker=MonitorWorker(executor,rclpy.ok,stream.fail,(ExternalShutdownException,ShutdownException));worker.start()
-    node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
+    joint_qos=copy(qos_profile_sensor_data);joint_qos.depth=1
+    node=FixtureCheck(pose_guard=lambda:supported_pose(stream),joint_qos=joint_qos)
     topic="/fixture_trajectory/joint_trajectory";pub=node.create_publisher(JointTrajectory,topic,1)
-    released=False;last_row=None;total_travel=0.
+    released=False;last_row=None;failure_sample=None;total_travel=0.
     def current(previous=-1):
         pose=guard(stream,previous,radius=ARENA,yaw_limit=math.pi+1e-6)
         monitor.checked(pose)
@@ -163,6 +166,7 @@ def trial(args):
             last_t=0.;last_support=0.;last_command=gait.nominal;trim=Feedback()
             oscillator=Oscillator(request);windows={};max_tracking=0.;max_tilt=0.;steady=[];sample_total=0
             prev_xyz=initial.xyz;previous_heading=initial.rpy[2]
+            max_skew=0.;failure_sample=None
             motion_length=0.;heading_change=0.;cycle_base=monitor.cycles;directions=set();speed_presets=set()
             print(f"RUN {monitor.session}: {request.direction} {request.speed}",flush=True)
             frozen_since=None
@@ -170,10 +174,11 @@ def trial(args):
                 pose=current(prev_pose);t=(pose.stamp_ns-begin_ns)/1e9
                 if t-last_t<DT-.001:
                     prev_pose=pose.stamp_ns;continue
-                dt=t-last_t
+                pose,q,stamp=align_feedback(pose,prev_joint,node.fresh_state,current)
+                t=(pose.stamp_ns-begin_ns)/1e9;dt=t-last_t
                 if dt>.20:raise RuntimeError(f"Dynamic sample gap {dt:.3f} s")
-                q,stamp=node.fresh_state(prev_joint);prev_joint=stamp;prev_pose=pose.stamp_ns
-                if abs(stamp-pose.stamp_ns)>150_000_000:raise RuntimeError("Joint/pose timestamp skew")
+                prev_joint=stamp;prev_pose=pose.stamp_ns
+                skew=(stamp-pose.stamp_ns)/1e9;max_skew=max(max_skew,abs(skew))
                 imu=monitor.checked(pose)
                 if math.hypot(*pose.xyz[:2])>=START_RADIUS:monitor.gate.stop("Arena boundary")
                 if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Command publisher unavailable or ambiguous")
@@ -191,10 +196,18 @@ def trial(args):
                     (imu.gyro[0],imu.gyro[1],imu.gyro[2]-oscillator.w*oscillator.a),pose.xyz[2],dt)
                 target=gait.live_joints(*oscillator.future(.06),trim)
                 expected=gait.live_joints(oscillator.t,oscillator.a,oscillator.vx,oscillator.w,trim)
-                tracking=max(max(abs(q[n]-v) for n,v in zip(JOINTS,expected)),max(abs(q[n]-v) for n,v in zip(JOINTS,last_command)))
+                error_expected={n:abs(q[n]-v) for n,v in zip(JOINTS,expected)}
+                error_command={n:abs(q[n]-v) for n,v in zip(JOINTS,last_command)}
+                joint_error={n:max(error_expected[n],error_command[n]) for n in JOINTS}
+                worst=max(joint_error,key=joint_error.get);tracking=joint_error[worst]
                 actual_v=max(abs(v) for v in node.sample[0].velocity)
+                failure_sample={"session":monitor.session,"sim_s":t,"pose_stamp_ns":pose.stamp_ns,"joint_stamp_ns":stamp,
+                    "joint_pose_skew_s":skew,"gap_s":dt,"tracking_error_rad":tracking,"worst_joint":worst,
+                    "joint_rad":[q[n] for n in JOINTS],"expected_rad":list(expected),"previous_command_rad":list(last_command),
+                    "target_rad":list(target),"max_joint_rate_rad_s":actual_v,"amplitude":oscillator.a,
+                    "vx":oscillator.vx,"w":oscillator.w,"xyz":pose.xyz,"rpy":imu.rpy,"gyro":imu.gyro}
                 if tracking>.20 or actual_v>3.1:
-                    raise RuntimeError(f"Dynamic tracking/rate guard: tracking={tracking:.3f}, rate={actual_v:.3f}, direction={request.direction}, t={t:.2f}")
+                    raise RuntimeError(f"Dynamic tracking/rate guard: tracking={tracking:.3f}, joint={worst}, rate={actual_v:.3f}, skew={skew:.3f} s, direction={request.direction}, t={t:.2f}")
                 feet=measured_feet(g,q,pose.xyz,pose.rpy);positive=monitor.positive()
                 monitor.positive_feet=sorted(positive)
                 if len(positive)>=2:last_support=t
@@ -221,7 +234,10 @@ def trial(args):
                     "session_sim_s":t,"total_travel_m":total_travel+motion_length}
                 last_row={"session":monitor.session,"sim_s":t,"xyz":pose.xyz,"rpy":imu.rpy,"gyro":imu.gyro,
                     "positive_contacts":sorted(positive),"estimated_clearance_m":clear,"tracking_error_rad":tracking,
-                    "amplitude":oscillator.a,"vx":oscillator.vx,"w":oscillator.w,"command_rad":list(command),"joint_rad":[q[n] for n in JOINTS]}
+                    "amplitude":oscillator.a,"vx":oscillator.vx,"w":oscillator.w,"command_rad":list(command),"joint_rad":[q[n] for n in JOINTS],
+                    "pose_stamp_ns":pose.stamp_ns,"joint_stamp_ns":stamp,"joint_pose_skew_s":skew,
+                    "gap_s":dt,"worst_joint":worst,"expected_rad":list(expected),"previous_command_rad":failure_sample["previous_command_rad"],
+                    "max_joint_rate_rad_s":actual_v}
                 log("samples.jsonl",last_row)
                 if oscillator.done:
                     if frozen_since is None:frozen_since=t
@@ -252,7 +268,7 @@ def trial(args):
                 "native_start":start,"native_end":held,"forward_m":local_forward,"lateral_m":local_lateral,
                 "heading_change_rad":heading_change,"native_heading_delta_rad":angle_delta(held[1],start[1]),
                 "sim_s":last_t,"steady_speed_mps":steady_speed,"elapsed_samples":sample_total,"paired_lifts":paired,
-                "max_tracking_error_rad":max_tracking,"max_roll_pitch_rad":max_tilt,"hold":hold}
+                "max_tracking_error_rad":max_tracking,"max_roll_pitch_rad":max_tilt,"max_joint_pose_skew_s":max_skew,"hold":hold}
             log("sessions.jsonl",row);print("STOPPED:",json.dumps(row),flush=True)
             total_travel+=math.hypot(dx,dy);start=held;native_record(held)
             monitor.metrics={**monitor.metrics,"measured_speed_mps":0.,"command_mps":0.,"command_turn_rad_s":0.,
@@ -262,7 +278,7 @@ def trial(args):
     except (RuntimeError,ValueError,subprocess.SubprocessError) as exc:
         monitor.gate.fail(str(exc));monitor.publish()
         (out/"failure.json").write_text(json.dumps({"status":"fail","reason":str(exc),"last_row":last_row,
-            "latest":monitor.latest,"pose_stream":stream.diagnostics()},indent=2)+"\n")
+            "failed_sample":failure_sample,"latest":monitor.latest,"pose_stream":stream.diagnostics()},indent=2)+"\n")
         print("FAIL:",exc,flush=True)
         if released:pause()
         return 1

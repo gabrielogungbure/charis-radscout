@@ -60,3 +60,36 @@ class DriveTests(unittest.TestCase):
         g.receive(encode("forward","slow"));g.start(True)
         g.receive(encode("forward_left","fast"));self.assertEqual(g.next(),Request("forward_left","fast"))
         g.receive(encode("reverse_left","fast"));self.assertEqual(g.state,"STOPPING")
+
+
+class FeedbackAlignmentTests(unittest.TestCase):
+    def pose(self,ms):
+        from types import SimpleNamespace
+        return SimpleNamespace(stamp_ns=ms*1_000_000)
+    def test_accept_aligned_samples(self):
+        p=self.pose(100)
+        def read_joint(after,timeout):
+            self.assertEqual(after,75_000_000-1)
+            return ("measured",90_000_000)
+        out=align_feedback(p,60_000_000,read_joint,lambda _:self.fail("Unnecessary pose read"))
+        self.assertEqual(out,(p,"measured",90_000_000))
+    def test_refresh_older_pose(self):
+        p,q,stamp=align_feedback(self.pose(100),80_000_000,
+            lambda after,timeout:("measured",150_000_000),lambda after:self.pose(140))
+        self.assertEqual((p.stamp_ns,q,stamp),(140_000_000,"measured",150_000_000))
+    def test_refresh_joint_after_newer_pose(self):
+        values=iter([150_000_000,215_000_000])
+        p,q,stamp=align_feedback(self.pose(100),80_000_000,
+            lambda after,timeout:("measured",next(values)),lambda after:self.pose(210))
+        self.assertEqual((p.stamp_ns,stamp),(210_000_000,215_000_000))
+    def test_never_accept_queued_stale_feedback(self):
+        with self.assertRaisesRegex(RuntimeError,"Nonadvancing joint"):
+            align_feedback(self.pose(100),80_000_000,lambda after,timeout:("stale",70_000_000),lambda _:self.fail())
+    def test_reject_nonadvancing_pose(self):
+        with self.assertRaisesRegex(RuntimeError,"Nonadvancing body"):
+            align_feedback(self.pose(100),80_000_000,lambda after,timeout:("new",150_000_000),lambda _:self.pose(100))
+    def test_reject_unmatched_on_deadline(self):
+        t=iter([0.,0.,0.,2.])
+        with self.assertRaisesRegex(RuntimeError,"Could not synchronise"):
+            align_feedback(self.pose(100),80_000_000,lambda after,timeout:("new",150_000_000),
+                lambda _:self.fail(),clock=lambda:next(t))

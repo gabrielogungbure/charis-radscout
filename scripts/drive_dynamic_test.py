@@ -16,7 +16,7 @@ class Driver(Node):
     def __init__(self):
         super().__init__("radscout_dynamic_acceptance")
         self.data={};self.pub=self.create_publisher(Twist,CMD_TOPIC,1)
-        self.create_subscription(String,PREFIX+"/telemetry",self.on_data,10)
+        self.create_subscription(String,PREFIX+"/telemetry",self.on_data,1)
         self.enable=self.create_client(Trigger,PREFIX+"/enable")
         self.stop=self.create_client(Trigger,PREFIX+"/stop")
     def on_data(self,msg):self.data=json.loads(msg.data)
@@ -38,7 +38,7 @@ class Driver(Node):
         if not f.done() or not f.result().success:raise RuntimeError("Service failed")
     def neutral(self):
         self.wait(lambda s:s.get("state") in ("READY","STOPPED") and s.get("neutral"),timeout=20)
-    def run(self,direction,speed="fast",duration=9.0,stop="neutral",change=None):
+    def run(self,direction,speed="fast",duration=9.0,stop="neutral",change=None,min_lifts=4):
         self.neutral();session=self.data.get("session",0)+1
         def elapsed(d):
             return d.get("session")==session and d.get("state")=="RUNNING" and d.get("metrics",{}).get("session_sim_s",0)>=duration
@@ -57,7 +57,7 @@ class Driver(Node):
             if self.data.get("state")!="STOPPED":raise RuntimeError("Uncommanded restart")
         rows=[json.loads(x) for x in (OUT/"sessions.jsonl").read_text().splitlines()]
         row=next(r for r in rows if r["session"]==session)
-        if row["status"]!="pass" or row["paired_lifts"]<4 or row["hold"]["duration_s"]<2. or row["max_tracking_error_rad"]>.20:
+        if row["status"]!="pass" or row["paired_lifts"]<min_lifts or row["hold"]["duration_s"]<2. or row["max_tracking_error_rad"]>.20 or row["max_joint_pose_skew_s"]>.025001:
             raise RuntimeError(f"Unqualified motion: {row}")
         print("VERIFIED",json.dumps(row),flush=True)
         return row
@@ -74,6 +74,14 @@ def main():
         d.wait(lambda s:s.get("state")=="READY",timeout=180)
         results=[]
         if mode in ("all","translation"):
+            # Reproduce the owner's manual sequence: a brief fast input, a
+            # verified standing stop, then a sustained fast restart.
+            short=d.run("forward",duration=.35,min_lifts=0)
+            check(short["stop_reason"]=="Neutral command" and short["sim_s"]<6.
+                  and abs(short["forward_m"])<.12 and short["steady_speed_mps"] is None,
+                  f"Interrupted fast start: {short}")
+            print("PASS: short fast input and stable stop; qualifying sustained restart.",flush=True)
+            results.append(short)
             a=d.run("forward",stop="watchdog")
             check(a["forward_m"]>.30 and a["steady_speed_mps"]>=.05 and abs(a["native_heading_delta_rad"])<.10 and a["stop_reason"]=="Command timeout",f"Forward speed/watchdog: {a}")
             results.append(a)

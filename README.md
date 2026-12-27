@@ -8,7 +8,7 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.11.0 — interactive dynamic drive.** [Drive qualification and controls](docs/DYNAMIC_DRIVE.md): forward/reverse, turning/curves, deadman, speed presets and distinct dynamic/crawl launch modes. Run `bash scripts/run_acceptance.sh --drive --gui`, then `bash scripts/launch_drive.sh dynamic`.
+**v0.11.1 — interactive dynamic drive with synchronized feedback.** Owner v0.11.0 automated acceptance passed; a short manual fast start followed by a sustained restart tripped the tracking guard. The updated loop uses latest joint feedback and pairs pose/joint stamps within 25 ms; guard limits remain unchanged. [Drive qualification and controls](docs/DYNAMIC_DRIVE.md): forward/reverse, turning/curves, deadman, speed presets and distinct dynamic/crawl launch modes. Run `bash scripts/run_acceptance.sh --drive --gui`, then `bash scripts/launch_drive.sh dynamic`.
 
 **v0.10.0 — experimental continuous dynamic gait.** Separate flat-floor simulation qualification: alternating diagonal support, smooth acceleration/deceleration and bounded online IMU posture feedback. Run `bash scripts/run_acceptance.sh --dynamic --gui`; standard mission remains unchanged. See [dynamic gait qualification](docs/DYNAMIC_GAIT.md).
 

@@ -24,13 +24,13 @@ from build_fixture import JOINTS, WORLD, parse_fixture_pose
 
 
 class FixtureCheck(Node):
-    def __init__(self, pose_guard=None):
+    def __init__(self, pose_guard=None, joint_qos=qos_profile_sensor_data):
         self.pose_guard = pose_guard or verify_anchor
         super().__init__("radscout_fixture_acceptance")
         self.sample = None
         self.sub = self.create_subscription(
             JointState, "/joint_state_broadcaster/joint_states",
-            self.on_joint_state, qos_profile_sensor_data)
+            self.on_joint_state, joint_qos)
         self.action = ActionClient(self, FollowJointTrajectory, "/fixture_trajectory/follow_joint_trajectory")
 
     def on_joint_state(self, msg):
@@ -64,10 +64,10 @@ class FixtureCheck(Node):
             raise RuntimeError(f"Unexpected claimed position interfaces: {commands}")
         print("PASS: both controllers active; twelve claimed simulated position interfaces.", flush=True)
 
-    def fresh_state(self, previous_stamp=-1):
-        deadline = time.monotonic() + 8
+    def fresh_state(self, previous_stamp=-1, timeout=8.):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            rclpy.spin_once(self, timeout_sec=.2)
+            rclpy.spin_once(self, timeout_sec=min(.2,max(0.,deadline-time.monotonic())))
             if self.sample is None:
                 continue
             msg, received = self.sample
