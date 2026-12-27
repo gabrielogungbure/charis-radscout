@@ -23,6 +23,7 @@ class Panel(Node):
             command_topic=CMD_TOPIC;prefix=PREFIX
         else:
             self.encode=encode;command_topic="/cmd_vel";prefix="/radscout/teleop"
+        self.last_direction=None
         self.data={}
         self.receipt=0.
         self.pub=self.create_publisher(Twist,command_topic,1)
@@ -38,6 +39,9 @@ class Panel(Node):
         except ValueError:
             pass
     def send(self,direction=None,speed="normal"):
+        if self.dynamic and direction!=self.last_direction:
+            print(f"Drive request: {direction or 'neutral'} ({speed})",flush=True)
+            self.last_direction=direction
         values=self.encode(direction,speed)
         msg=Twist()
         msg.linear.x=values[0];msg.angular.z=values[5]
@@ -152,18 +156,25 @@ def main(dynamic=False):
         if k=="space":
             stop();return "break"
         if k in KEYS:
-            if dynamic and k not in pressed:print(f"Drive key pressed: {k}",flush=True)
+            first=k not in pressed
+            if dynamic and first:
+                print(f"Drive key pressed: {k}; allowed={allowed[0]}; state={node.data.get('state')}; focus={root.focus_get()}",flush=True)
             if k in release_jobs:
                 root.after_cancel(release_jobs.pop(k))
             pressed[k]=KEYS[k]
             if not allowed[0]:
                 blocked.add(k)
+            elif dynamic and k not in blocked:
+                # Publish on input immediately as well as at the periodic
+                # heartbeat; don't depend on a redraw to initiate movement.
+                node.send(direction(),SPEEDS[speed.get()])
             return "break"
     def key_up(e):
         k=e.keysym.lower()
         if k in KEYS:
             if k in release_jobs:root.after_cancel(release_jobs.pop(k))
             def release():
+                if dynamic:print(f"Drive key released: {k}",flush=True)
                 release_jobs.pop(k,None);pressed.pop(k,None);blocked.discard(k)
                 if not pressed and not pointer[0]:node.send()
             # X11 autorepeat sends adjacent release/press pairs.
@@ -179,7 +190,9 @@ def main(dynamic=False):
         for child in widget.winfo_children():install_keys(child)
     install_keys(root)
     def check_focus():
-        if root.focus_get() is None:clear()
+        if root.focus_get() is None:
+            if dynamic and pressed:print("Drive keys cleared on focus loss",flush=True)
+            clear()
     root.bind("<FocusOut>",lambda e:root.after_idle(check_focus))
     root.bind("<Unmap>",lambda e:clear() if e.widget==root else None)
     def draw(d):
@@ -288,7 +301,7 @@ def main(dynamic=False):
         root.after(100,root.focus_set)
         # Clicking a non-focusable label/canvas must still give the operator
         # keyboard focus. The actual GUI smoke uses this same path.
-        root.bind("<Button-1>",lambda e:root.focus_set(),add="+")
+        root.bind("<Button-1>",lambda e:root.focus_force(),add="+")
     try:root.mainloop()
     except KeyboardInterrupt:
         pass

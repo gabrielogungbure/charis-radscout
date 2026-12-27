@@ -8,6 +8,7 @@ import time
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
+from geometry_msgs.msg import Twist
 from std_srvs.srv import Trigger
 from dynamic_drive_core import CMD_TOPIC,PREFIX
 
@@ -17,9 +18,12 @@ def xdo(*args):
 class Observer(Node):
     def __init__(self):
         super().__init__("radscout_dynamic_gui_test")
-        self.data={}
+        self.data={};self.commands=[]
+        self.create_subscription(Twist,CMD_TOPIC,self.on_command,10)
         self.create_subscription(String,PREFIX+"/telemetry",self.on_data,10)
         self.enable=self.create_client(Trigger,PREFIX+"/enable")
+    def on_command(self,msg):
+        if abs(msg.linear.x)+abs(msg.angular.z)>1e-6:self.commands.append((msg.linear.x,msg.angular.z))
     def on_data(self,msg):self.data=json.loads(msg.data)
     def wait(self,predicate,timeout=150):
         deadline=time.monotonic()+timeout
@@ -30,7 +34,7 @@ class Observer(Node):
         raise RuntimeError(f"GUI timeout: {self.data}")
 
 def main():
-    out=pathlib.Path(sys.argv[1]);rclpy.init();d=Observer();window=None
+    out=pathlib.Path(sys.argv[1]);rclpy.init();d=Observer();window=None;key_process=None
     try:
         d.wait(lambda s:s.get("state")=="SUPPORTED")
         for _ in range(80):
@@ -48,10 +52,13 @@ def main():
         if d.count_publishers(CMD_TOPIC)!=1:raise RuntimeError("Panel must be sole drive command publisher")
         xdo("windowfocus","--sync",window)
         xdo("mousemove","--window",window,"40","35","click","1")
-        time.sleep(.5)
+        time.sleep(1.)
         print("X11 keyboard focus:",xdo("getwindowfocus"),flush=True)
-        xdo("keydown","Up")
+        key_process=subprocess.Popen(["xdotool","keydown","Up","sleep","30","keyup","Up"])
+        d.wait(lambda s:bool(d.commands),timeout=10)
+        print("PASS: actual Up key published bounded Twist",d.commands[-1],flush=True)
         d.wait(lambda s:s.get("state")=="RUNNING" and s.get("active")=="forward" and s.get("metrics",{}).get("session_sim_s",0)>6.0,timeout=45)
+        key_process.terminate();key_process.wait(timeout=5);key_process=None
         xdo("keyup","Up")
         d.wait(lambda s:s.get("state")=="STOPPED")
         rows=[json.loads(x) for x in (out/"sessions.jsonl").read_text().splitlines()]
@@ -60,15 +67,17 @@ def main():
             raise RuntimeError(f"GUI arrow/release failed: {a}")
         print("PASS: arrow key drove the robot; releasing returned to stable standing.",flush=True)
         d.wait(lambda s:s.get("state")=="STOPPED" and s.get("neutral"))
-        xdo("keydown","w")
+        key_process=subprocess.Popen(["xdotool","keydown","w","sleep","30","keyup","w"])
         d.wait(lambda s:s.get("state")=="RUNNING" and s.get("metrics",{}).get("session_sim_s",0)>3.0 and s.get("session")==2,timeout=45)
-        xdo("key","space");xdo("keyup","w")
+        xdo("key","space");key_process.terminate();key_process.wait(timeout=5);key_process=None;xdo("keyup","w")
         d.wait(lambda s:s.get("state")=="STOPPED" and s.get("session")==2)
         rows=[json.loads(x) for x in (out/"sessions.jsonl").read_text().splitlines()]
         if rows[-1]["stop_reason"] not in ("Operator stop","Neutral command"):raise RuntimeError("Space did not stop drive")
         (out/"gui_summary.json").write_text(json.dumps({"status":"pass","arrow":a,"space":rows[-1]},indent=2)+"\n")
         print("PASS: WASD and Space stop on actual GUI.",flush=True)
     finally:
+        if key_process is not None:
+            key_process.terminate();key_process.wait(timeout=5)
         if window:
             for k in ("Up","w"):
                 try:xdo("keyup",k)
