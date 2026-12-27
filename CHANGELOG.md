@@ -1,10 +1,16 @@
 # Changelog
 
-## v0.8.0 — Navigation and inspection (development)
+## v0.9.0 — Supervised inspection mission (development)
+
+- Owner verified v0.8 on Ubuntu/Gazebo with all required acceptance stages passing and matching CI measurements.
+- Add pure mission FSM, ROS services and supervision lease, operator dashboard, verified cycle-boundary pause/resume/abort and return, five simulated seconds of inspection dwell, native endpoint evidence and mission events.
+- Default combined acceptance exercises blocked goal, inspection, pause/resume, return, explicit abort, heartbeat loss and explicit recovery in one world. Keep previous navigation regression under --full and independent gait guards unchanged. 193 offline tests; live qualification pending.
+
+## v0.8.0 — Navigation and inspection (owner accepted)
  
 - Preserve the owner-qualified compact gait. Build static industrial obstacle collisions and matching ideal CPU planar range observations at verified endpoints.
 - Publish LaserScan and OccupancyGrid, record occupancy PGM and evidence, reject an occupied or unknown straight corridor, gate each bounded motion cycle independently.
-- Combined supervised clear and blocked waypoint acceptance, watchdog, verified retreat and synthetic survey. No native LiDAR, dynamic obstacle, detour or SLAM claim. 185 offline tests; live qualification pending.
+- Combined supervised clear and blocked waypoint acceptance, watchdog, verified retreat and synthetic survey. No native LiDAR, dynamic obstacle, detour or SLAM claim. 185 offline tests; CI and owner acceptance passed.
 
 ## v0.7.0 — Integrated inspection (owner accepted)
 

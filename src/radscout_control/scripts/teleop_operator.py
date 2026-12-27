@@ -150,6 +150,7 @@ class Monitor(PoseSubscriber):
         try:
             s=self.buffer.fresh(timeout=0.,require_clock=True)
             data["xyz"]=s.xyz
+            data["pose_stamp_ns"]=s.stamp_ns
             data["yaw_deg"]=math.degrees(s.rpy[2])
             if data["state"] not in ("STARTUP","SUPPORTED","ARMING") and (not self.path or math.dist(s.xyz[:2],self.path[-1])>=.002):
                 self.path.append(s.xyz[:2])

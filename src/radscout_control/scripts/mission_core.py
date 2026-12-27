@@ -1,0 +1,188 @@
+"""Pure supervised mission FSM. Every motion request uses a single bounded cycle.
+
+No actuator access, dynamic obstacle claim or hardware safety certification.
+A mission is autonomous only within the qualified straight static-scene corridor.
+"""
+import math
+from navigation_core import SAFE_GOAL, BLOCKED_GOAL, waypoint_decision
+
+DWELL_S=5.
+HOME_TOL=.075
+ACTIVE={"ARMING","OUTBOUND","DWELL","RETURN"}
+HALTING={"PAUSING","ABORTING"}
+IDLE_STATES={"IDLE","COMPLETE","BLOCKED","ABORTED"}
+STABLE={"READY","STOPPED"}
+
+def boundary(data):
+    n=data.get("navigation")
+    live=data.get("xyz")
+    native=(data.get("native") or {}).get("xyz")
+    survey=(data.get("survey") or {}).get("latest")
+    stamp=data.get("pose_stamp_ns")
+    if (data.get("state") not in STABLE or data.get("pose_stale") or not n or
+        n.get("cycle")!=data.get("cycles") or not live or not native or
+        not survey or survey.get("cycle")!=n["cycle"] or type(stamp)!=int or stamp<n["stamp_ns"] or
+        math.dist(n["xyz"],native)>.015 or math.dist(live,native)>.015):
+        return None
+    if not all(map(math.isfinite,(*live,*native))):return None
+    return n
+
+class Mission:
+    def __init__(self):
+        self.state="IDLE";self.detail="Waiting for operator start"
+        self.phase="OUTBOUND";self.goal=SAFE_GOAL;self.home=None;self.id=0
+        self.step=None;self.dwell_start=None;self.dwell_pose=None
+        self.dwell_s=0.;self.halt_since=None;self.halt_step=None
+        self.events=[];self.enable_sent=False;self.mode="inspection"
+        self.start_cycles=0;self.outbound=None;self.arrival_cycle=None
+        self.halt_deadline=None
+    def event(self,name,data,**fields):
+        n=data.get("navigation") or {}
+        self.events.append({"event":name,"mission_id":self.id,"mode":self.mode,
+            "state":self.state,"cycle":data.get("cycles"),"sim_stamp_ns":data.get("pose_stamp_ns"),
+            "xyz":n.get("xyz"),**fields})
+    def transition(self,state,detail,data):
+        self.state=state;self.detail=detail
+        self.event("transition",data,detail=detail)
+    def start(self,data,lease,goal=SAFE_GOAL):
+        if not lease:return False,"Supervision heartbeat missing"
+        if self.state not in IDLE_STATES:return False,"Mission already active or paused"
+        n=boundary(data)
+        if data.get("state")!="SUPPORTED" and n is None:
+            return False,"Verified supported or standing pose required"
+        if self.home is not None and (n is None or math.dist(n["xyz"][:2],self.home)>HOME_TOL):
+            return False,"Return home before another inspection"
+        self.id+=1;self.goal=goal;self.mode="inspection";self.phase="OUTBOUND"
+        self.step=None;self.dwell_start=None;self.dwell_pose=None;self.dwell_s=0.
+        self.enable_sent=False;self.outbound=None;self.arrival_cycle=None
+        self.start_cycles=data.get("cycles",0)
+        self.event("start_requested",data,goal=list(goal))
+        if n:
+            if self.home is None:self.home=tuple(n["xyz"][:2])
+            self.transition("OUTBOUND","Checking inspection corridor",data)
+        else:self.transition("ARMING","Releasing support; verifying stable standing",data)
+        return True,"Mission request accepted"
+    def halt(self,kind,reason,data,now):
+        if self.state not in ACTIVE|{"PAUSED","PAUSING"}:
+            return False,"No active or paused mission"
+        if kind=="PAUSING" and self.state not in {"OUTBOUND","DWELL","RETURN"}:
+            return False,"Pause requires inspection or return"
+        self.halt_step=self.step.copy() if self.step else None
+        self.halt_since=None;self.halt_deadline=now+180.
+        self.transition(kind,reason,data)
+        return True,reason
+    def resume(self,data,lease):
+        if not lease or self.state!="PAUSED" or boundary(data) is None:
+            return False,"Resume requires supervised, verified paused standing"
+        self.step=None;self.dwell_start=None;self.dwell_s=0.
+        self.transition(self.phase,"Resuming mission",data)
+        return True,"Resume accepted"
+    def return_home(self,data,lease):
+        if (not lease or self.state not in {"ABORTED","BLOCKED","PAUSED"} or
+            self.home is None or boundary(data) is None):
+            return False,"Return requires verified stopped pose and supervision"
+        self.mode="recovery";self.phase="RETURN";self.step=None;self.dwell_start=None
+        self.event("return_requested",data,home=list(self.home))
+        self.transition("RETURN","Checking return corridor",data)
+        return True,"Return accepted"
+    def fail(self,reason,data):
+        self.step=None;self.transition("FAILED",reason,data)
+    def tick(self,data,now,lease,telemetry):
+        """Return (motion or None, enable-request flag). Caller publishes neutral otherwise."""
+        if data.get("state")=="FAILED" and self.state!="FAILED":
+            self.fail("Drive failed: "+str(data.get("detail","")),data)
+        if self.state in ACTIVE and (not lease or not telemetry):
+            self.halt("ABORTING","Supervision or telemetry lost; stop at cycle end",data,now)
+        if self.state in HALTING:
+            if now>self.halt_deadline:
+                self.fail("Unable to verify stopped posture after halt",data)
+                return None,False
+            n=boundary(data) if telemetry else None
+            # A command in transit can still be admitted. Require a stable
+            # neutral observation for 0.6 wall seconds, and completion of a
+            # positively observed executing cycle before confirming a halt.
+            expected=self.halt_step["cycle"] if self.halt_step and self.halt_step["started"] else None
+            if (n and data.get("neutral") and data.get("executing_cycle") is None and
+                (expected is None or n["cycle"]>=expected)):
+                if self.halt_since is None:self.halt_since=now
+                if now-self.halt_since>=.6:
+                    terminal="PAUSED" if self.state=="PAUSING" else "ABORTED"
+                    self.step=None;self.halt_step=None;self.halt_since=None
+                    self.transition(terminal,"Verified standing after pause" if terminal=="PAUSED" else "Verified standing after abort",data)
+            else:self.halt_since=None
+            return None,False
+        if self.state not in ACTIVE:return None,False
+        if not telemetry:return None,False
+        if self.state=="ARMING":
+            if data.get("state")=="SUPPORTED" and not self.enable_sent:
+                self.enable_sent=True;return None,True
+            n=boundary(data)
+            if n:
+                self.home=tuple(n["xyz"][:2])
+                self.transition("OUTBOUND","Standing verified; checking waypoint",data)
+            return None,False
+        n=boundary(data)
+        if self.state=="DWELL":
+            self.phase="DWELL"
+            if not n:
+                self.fail("Verified stationary posture lost during dwell",data);return None,False
+            stamp=data["pose_stamp_ns"]
+            if self.dwell_start is None:
+                self.dwell_start=stamp;self.dwell_pose=tuple(n["xyz"])
+                self.event("dwell_started",data,required_sim_s=DWELL_S)
+            if stamp<self.dwell_start or math.dist(data["xyz"],self.dwell_pose)>.015:
+                self.fail("Dwell clock or pose guard failed",data);return None,False
+            self.dwell_s=(stamp-self.dwell_start)/1e9
+            if self.dwell_s>=DWELL_S:
+                self.event("dwell_verified",data,sim_s=self.dwell_s,arrival_xyz=list(self.dwell_pose),
+                           synthetic_index=data["survey"]["latest"]["synthetic_index"])
+                self.phase="RETURN";self.transition("RETURN","Dwell complete; returning home",data)
+            return None,False
+        # A request is pulsed until exactly one cycle is observed executing,
+        # then immediately neutralised. No further request until stable hold.
+        if self.step is not None:
+            s=self.step;count=data.get("cycles",-1)
+            if count>s["cycle"]:
+                self.fail("Unexpected extra cycle",data);return None,False
+            if n and n["cycle"]==s["cycle"]:
+                self.event("cycle_verified",data,direction=s["direction"])
+                self.step=None;return None,False
+            if data.get("executing_cycle")==s["cycle"] and data.get("state") in {"RUNNING","STOP_PENDING"}:
+                if not s["started"]:
+                    s["started"]=True;self.event("cycle_started",data,direction=s["direction"],requested_cycle=s["cycle"])
+                return None,False
+            if s["started"]:return None,False
+            if n and data.get("detail") in {"Obstacle in planned corridor","Unobserved corridor","Missing corroborated boundary scan","Outside mapped envelope"}:
+                self.step=None;self.transition("BLOCKED",data["detail"],data);return None,False
+            if now-s["time"]>12.:
+                self.halt("ABORTING","Cycle admission not confirmed",data,now);return None,False
+            return s["direction"],False
+        if not n:return None,False
+        goal=self.goal if self.state=="OUTBOUND" else self.home
+        tolerance=.035 if self.state=="OUTBOUND" else HOME_TOL
+        direction,reason=waypoint_decision(n,goal,tolerance)
+        if direction=="blocked":
+            self.transition("BLOCKED",reason,data);return None,False
+        if direction=="reached":
+            if self.state=="OUTBOUND":
+                self.outbound=math.dist(n["xyz"][:2],self.home)
+                self.arrival_cycle=n["cycle"];self.phase="DWELL";self.dwell_start=None
+                self.event("waypoint_reached",data,goal=list(goal),error_m=math.dist(n["xyz"][:2],goal))
+                self.transition("DWELL","Stable inspection dwell",data)
+            else:
+                self.event("home_verified",data,home=list(self.home),error_m=math.dist(n["xyz"][:2],self.home))
+                self.transition("COMPLETE","Returned; stable standing verified",data)
+            return None,False
+        if n["cycle"]-self.start_cycles>=14:
+            self.transition("BLOCKED","Mission cycle limit reached",data);return None,False
+        if not data.get("neutral"):return None,False
+        self.step={"cycle":n["cycle"]+1,"direction":direction,"time":now,"started":False}
+        self.event("cycle_requested",data,direction=direction,requested_cycle=self.step["cycle"])
+        return direction,False
+    def snapshot(self,data):
+        n=data.get("navigation") or {}
+        return {"mission_id":self.id,"state":self.state,"detail":self.detail,"mode":self.mode,
+            "phase":self.phase,"goal":list(self.goal),"home":self.home,"dwell_sim_s":self.dwell_s,
+            "dwell_required_s":DWELL_S,"cycles":data.get("cycles",0),"drive_state":data.get("state","STARTUP"),
+            "outbound_m":self.outbound,"arrival_cycle":self.arrival_cycle,
+            "home_error_m":math.dist(n["xyz"][:2],self.home) if n and self.home else None}

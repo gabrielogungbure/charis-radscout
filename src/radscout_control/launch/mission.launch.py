@@ -1,0 +1,43 @@
+"""Supervised mission interface; explicit service requests, no motion at launch."""
+from pathlib import Path
+import tempfile
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            OpaqueFunction, RegisterEventHandler, EmitEvent)
+from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+def configure(context):
+    root=Path(get_package_share_directory("radscout_control"))
+    report=LaunchConfiguration("report_dir").perform(context)
+    if not report:
+        parent=Path("log/radscout-mission");parent.mkdir(parents=True,exist_ok=True)
+        report=tempfile.mkdtemp(prefix="run-",dir=parent)
+    print(f"Mission evidence: {Path(report).resolve()}",flush=True)
+    navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/navigation.launch.py")),
+        launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
+                          "map_panel":"false","report_dir":report}.items())
+    supervisor=Node(package="radscout_control",executable="mission_supervisor.py",
+                    arguments=["--report-dir",report],output="screen",emulate_tty=True)
+    panel=Node(package="radscout_control",executable="mission_panel.py",
+        arguments=["--observe-only",LaunchConfiguration("automated")],output="screen",
+        condition=IfCondition(LaunchConfiguration("panel")))
+    return [navigation,
+            RegisterEventHandler(OnProcessExit(target_action=supervisor,on_exit=[EmitEvent(event=Shutdown(reason="Mission supervisor exited"))])),
+            supervisor,panel]
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument("gui",default_value="true"),
+        DeclareLaunchArgument("gui_engine",default_value="ogre2"),
+        DeclareLaunchArgument("panel",default_value="true"),
+        DeclareLaunchArgument("automated",default_value="false",choices=["true","false"],
+                              description="Read-only display; automated tester owns supervision lease"),
+        DeclareLaunchArgument("report_dir",default_value=""),
+        OpaqueFunction(function=configure)
+    ])
