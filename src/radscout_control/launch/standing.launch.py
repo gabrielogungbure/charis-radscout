@@ -34,6 +34,9 @@ def configure(context):
     balance = LaunchConfiguration("balance").perform(context).lower()
     if balance not in ("true","false") or (balance=="true" and (teleop=="true" or walk_course=="true" or pose_stream!="true")):
         raise ValueError("balance requires an isolated pose stream, without walking")
+    dynamic=LaunchConfiguration("dynamic").perform(context).lower()
+    if dynamic not in ("true","false") or (dynamic=="true" and balance!="true"):
+        raise ValueError("Dynamic servo needs isolated balance world")
     navigation=LaunchConfiguration("navigation").perform(context).lower()
     if navigation not in ("false","true") or (navigation=="true" and teleop!="true"):
         raise ValueError("Navigation requires teleoperation")
@@ -68,6 +71,8 @@ def configure(context):
             command.append("--teleop")
         if balance=="true":
             command.append("--balance")
+        if dynamic=="true":
+            command.append("--dynamic")
         if navigation=="true":
             command.append("--navigation")
         if adaptive=="true":
@@ -170,6 +175,7 @@ def generate_launch_description():
         DeclareLaunchArgument("walk_profile",default_value="short",description="Course profile: short, wide, long, reverse, left or right"),
         DeclareLaunchArgument("navigation",default_value="false"),
         DeclareLaunchArgument("adaptive",default_value="false"),
+        DeclareLaunchArgument("dynamic",default_value="false",choices=["true","false"]),
         DeclareLaunchArgument("balance",default_value="false",description="Isolated IMU posture-control experiment"),
         DeclareLaunchArgument("teleop",default_value="false",description="Open driving arena; no target distance"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),

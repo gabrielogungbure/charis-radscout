@@ -14,5 +14,5 @@ def generate_launch_description():
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
         DeclareLaunchArgument("panel",default_value="true"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/balance.launch.py")),
-            launch_arguments={k:LaunchConfiguration(k) for k in ("gui","gui_engine","panel")}.items()),
+            launch_arguments={**{k:LaunchConfiguration(k) for k in ("gui","gui_engine","panel")},"dynamic":"true"}.items()),
     ])

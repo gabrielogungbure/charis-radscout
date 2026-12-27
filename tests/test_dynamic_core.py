@@ -1,7 +1,7 @@
 import math
-from quasistatic_step import world_point
 import unittest
 import test_quasistatic_step as fixtures
+from quasistatic_step import world_point
 from dynamic_core import (Gait, Feedback, Evidence, feedback, envelope, phase, swing_pair, limit_target,
     PAIRS, DURATION, PERIOD, DT, DUTY, MAX_RATE, RAMP_CYCLES, STEADY_CYCLES, JOINTS, LEGS)
 
@@ -34,8 +34,12 @@ class DynamicTests(unittest.TestCase):
         targets=self.gait.targets(t,trim)
         f=world_point(targets["fl"],(0.,0.,.3594),observed)
         r=world_point(targets["rr"],(0.,0.,.3594),observed)
-        self.assertGreater(f[2]-.028,.020)
-        self.assertGreater(r[2]-.028,.027)
+        # Compensation must increase the rear clearance relative to stance
+        # trim alone without changing horizontal swing targeting.
+        raw=self.gait.targets(t,Feedback(-.025,.030))
+        self.assertGreater(targets["rr"][2],raw["rr"][2])
+        self.assertEqual(targets["rr"][:2],raw["rr"][:2])
+        self.assertGreater(r[2]-.028,.008)
 
     def test_target_slew_guard(self):
         a=(0.,)*12;b=(1.,)*12

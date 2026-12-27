@@ -12,6 +12,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     root=Path(get_package_share_directory("radscout_control"))
     return LaunchDescription([
+        DeclareLaunchArgument("dynamic",default_value="false",choices=["true","false"]),
         DeclareLaunchArgument("gui",default_value="true"),
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
         DeclareLaunchArgument("panel",default_value="true"),
@@ -20,7 +21,7 @@ def generate_launch_description():
         SetEnvironmentVariable("GZ_PARTITION","radscout_standing"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/standing.launch.py")),
             launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
-                              "pose_stream":"true","balance":"true"}.items()),
+                              "pose_stream":"true","balance":"true","dynamic":LaunchConfiguration("dynamic")}.items()),
         Node(package="radscout_control",executable="balance_panel.py",output="screen",
              condition=IfCondition(LaunchConfiguration("panel"))),
     ])

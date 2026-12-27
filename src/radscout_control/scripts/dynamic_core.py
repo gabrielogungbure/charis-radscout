@@ -12,7 +12,8 @@ PAIRS=(("fl","rr"),("fr","rl"))
 PERIOD=1.60
 DUTY=.65
 LIFT=.025
-REAR_LIFT=.032
+REAR_LIFT=.036
+COM_X_BIAS_M=.018
 TARGET=.055
 MIN_SPEED=.050
 RAMP_CYCLES=2
@@ -65,8 +66,8 @@ def feedback(prior,rpy,gyro,height,dt):
         raise ValueError("Invalid feedback input")
     if max(map(abs,rpy[:2]))>MAX_TILT or abs(rpy[2])>MAX_YAW or math.hypot(*gyro)>MAX_GYRO:
         raise ValueError("Feedback outside dynamic attitude guard")
-    goal=(clip(-.80*rpy[0]-.055*gyro[0],.055),
-          clip(-.80*rpy[1]-.055*gyro[1],.055),
+    goal=(clip(-.65*rpy[0]-.035*gyro[0],.055),
+          clip(-.65*rpy[1]-.035*gyro[1],.055),
           clip(-.55*rpy[2]-.035*gyro[2],.045),
           clip(.55*(height-HEIGHT),.010))
     prev=(prior.roll,prior.pitch,prior.yaw,prior.height)
@@ -74,7 +75,8 @@ def feedback(prior,rpy,gyro,height,dt):
     command=tuple(a+clip(alpha*(b-a),limit*dt) for a,b,limit in zip(prev,goal,(.30,.30,.25,.06)))
     # Swing placement lives in the gravity-aligned frame, not the
     # corrective stance attitude. Predict the short servo horizon.
-    observed=tuple(clip(v+.06*w,.10) for v,w in zip(rpy,gyro))
+    observed_prev=(prior.observed_roll,prior.observed_pitch,prior.observed_yaw)
+    observed=tuple(old+clip(alpha*(clip(v+.035*w,.08)-old),.30*dt) for old,v,w in zip(observed_prev,rpy,gyro))
     return Feedback(*command,*observed)
 
 class Gait:
@@ -104,7 +106,7 @@ class Gait:
                 x=-stroke/2+stroke*smooth(u)+tangent*(2*u**3-3*u*u+u)
                 z=(REAR_LIFT if l.startswith("r") else LIFT)*math.sin(math.pi*u)**2
             x0,y0,z0=self.feet[l]
-            feet[l]=(x0+a*(x+self.com[0]),y0,z0+a*z)
+            feet[l]=(x0+a*(x+self.com[0]-COM_X_BIAS_M),y0,z0+a*z)
         # Feedforward lateral COM alignment during the two-foot interval.
         # A smooth weight vanishes at toe-off and touchdown; bounded to 16 mm.
         shift=0.
@@ -118,17 +120,18 @@ class Gait:
         result={}
         for l,(x,y,z) in feet.items():
             y+=shift;z+=a*trim.height
-            # Support targets apply body-restoring PD. Swing targets cancel
-            # the measured attitude to retain gravity-frame clearance. A
-            # smooth blend avoids changing the stance target at touchdown.
+            # Keep the proven body-restoring stance trim. Correct only
+            # the swing height in the gravity frame, avoiding fast lateral
+            # or sagittal target changes from instantaneous body attitude.
+            yaw=a*trim.yaw
+            c,s=math.cos(yaw),math.sin(yaw)
+            local=(c*x+s*y,-s*x+c*y,z)
+            base=rx(ry(local,-a*trim.pitch),-a*trim.roll)
             p=phase(l,t)
             u=(p-DUTY)/(1-DUTY)
-            w=smooth(min(u/.25,(1-u)/.25,1.)) if l in swing else 0.
-            roll=a*((1-w)*trim.roll+w*trim.observed_roll)
-            pitch=a*((1-w)*trim.pitch+w*trim.observed_pitch)
-            yaw=a*((1-w)*trim.yaw+w*trim.observed_yaw)
-            c,s=math.cos(yaw),math.sin(yaw)
-            result[l]=rx(ry((c*x+s*y,-s*x+c*y,z),-pitch),-roll)
+            w=math.sin(math.pi*u)**2 if l in swing else 0.
+            level=rx(ry(local,-a*trim.observed_pitch),-a*trim.observed_roll)
+            result[l]=(base[0],base[1],base[2]+w*clip(level[2]-base[2],.016))
         return result
 
     def joints(self,t,trim=Feedback()):
@@ -147,7 +150,7 @@ class Gait:
                     self.joints(t,Feedback(sign*.055,-sign*.055,sign*.045,sign*.010,sign*.10,-sign*.10,sign*.10))
         if peak>DESIGN_RATE or math.dist(last,self.nominal)>1e-8:
             raise ValueError(f"Dynamic plan exceeds design limit or fails closure: {peak:.3f}")
-        return {"target_mps":self.speed,"period_s":PERIOD,"duty":DUTY,"lift_m":LIFT,"rear_lift_m":REAR_LIFT,
+        return {"target_mps":self.speed,"period_s":PERIOD,"duty":DUTY,"lift_m":LIFT,"rear_lift_m":REAR_LIFT,"com_forward_bias_m":COM_X_BIAS_M,
                 "duration_s":DURATION,"steady_cycles":STEADY_CYCLES,"peak_feedforward_joint_rad_s":peak,
                 "joint_rate_limit_rad_s":MAX_RATE}
 

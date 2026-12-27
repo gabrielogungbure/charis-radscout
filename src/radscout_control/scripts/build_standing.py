@@ -187,6 +187,7 @@ def main():
     parser.add_argument('--walk-course', action='store_true')
     parser.add_argument('--teleop', action='store_true')
     parser.add_argument('--balance', action='store_true')
+    parser.add_argument('--dynamic', action='store_true')
     parser.add_argument('--adaptive', action='store_true')
     parser.add_argument('--navigation', action='store_true')
     parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
@@ -196,6 +197,14 @@ def main():
     robot = ET.fromstring(xacro.process_file(str(args.description)).toxml())
     nominal = json.loads(args.nominal.read_text())["joint_positions"]
     build_control_urdf(robot, nominal, args.controllers)
+    if args.dynamic:
+        if not args.balance or args.teleop or args.walk_course or not args.pose_stream:
+            raise ValueError("Dynamic servo requires isolated balance world")
+        gain=robot.find("gazebo/plugin/position_proportional_gain")
+        if gain is None or gain.text!="0.10":
+            raise ValueError("Unexpected baseline position servo gain")
+        gain.text="0.18"
+        print("Dynamic-only position servo gain: 0.18 (crawl remains 0.10)")
     args.output.mkdir(parents=True, exist_ok=True)
     urdf = args.output / "standing.urdf"
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)

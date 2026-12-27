@@ -113,9 +113,10 @@ def trial(args):
             msg.points=[JointTrajectoryPoint(positions=list(command),time_from_start=Duration(nanosec=40_000_000))]
             if node.count_publishers(topic)!=1 or pub.get_subscription_count()!=1:
                 raise RuntimeError("Dynamic trajectory ownership changed")
+            previous_command=last_command
             pub.publish(msg);last_command=command;last_t=t
             expected=gait.joints(t,trim)
-            tracking=max(abs(q[n]-v) for n,v in zip(JOINTS,expected))
+            tracking=max(max(abs(q[n]-v) for n,v in zip(JOINTS,expected)),max(abs(q[n]-v) for n,v in zip(JOINTS,previous_command)))
             actual_v=max(abs(v) for v in node.sample[0].velocity)
             if actual_v>3.1:raise RuntimeError(f"Measured joint speed outside URDF envelope: {actual_v:.3f}")
             feet=measured_feet(g,q,pose.xyz,pose.rpy);positive=monitor.positive()
