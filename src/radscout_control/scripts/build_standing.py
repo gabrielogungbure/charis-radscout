@@ -203,8 +203,8 @@ def main():
         gain=robot.find("gazebo/plugin/position_proportional_gain")
         if gain is None or gain.text!="0.10":
             raise ValueError("Unexpected baseline position servo gain")
-        gain.text="0.18"
-        print("Dynamic-only position servo gain: 0.18 (crawl remains 0.10)")
+        gain.text="0.24"
+        print("Dynamic-only position servo gain: 0.24 (crawl remains 0.10)")
     args.output.mkdir(parents=True, exist_ok=True)
     urdf = args.output / "standing.urdf"
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)

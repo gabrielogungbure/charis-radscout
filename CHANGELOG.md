@@ -5,6 +5,7 @@
 - Add bounded continuous diagonal gait on the original position-controlled robot. Each stance leg moves continuously rearward under the body; swing legs advance in alternating diagonal pairs. Smooth ramp-up/down and bounded online roll/pitch/yaw and height feedback.
 - Initial CI trials translated and remained upright but lacked simultaneous rear swing clearance. Separate gravity-frame swing compensation from stance PD and increase rear planned lift from 25 to 32 mm; retain measured paired clearance, contact and stability criteria.
 - Second trial exceeded 0.20 rad tracking threshold with fast full-attitude compensation. Reduce to filtered vertical-only swing compensation, add an 18 mm forward COM bias, increase rear lift to 36 mm, and tune isolated simulated position gain to 0.18. Maintain original 0.20 rad tracking guard and measure error against preceding sent command as well.
+- Repeat tests with the 60 ms lead and 0.18 servo gain exceeded the guard by 0.002–0.003 rad. Increase dynamic-only gain to 0.24, retaining the exact tracking and speed bounds.
 - Dedicated isolated flat-floor trial with actual independently corroborated native travel, advancing pose/IMU/joint samples, named positive foot contacts, estimated paired lift clearance and 10 s standing recovery.
 - Preserve validated v0.9.2 mission/crawl and all prior tests; dynamic trial is opt-in. This is a kinematic closed-loop gait, not torque-controlled MPC, real hardware or obstacle-qualified trotting.
 
