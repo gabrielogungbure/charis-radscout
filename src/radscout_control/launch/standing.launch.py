@@ -18,6 +18,7 @@ from launch_ros.actions import Node
 
 
 def configure(context):
+    shell = LaunchConfiguration("shell").perform(context)
     gui = LaunchConfiguration("gui").perform(context).lower()
     if gui not in ("true", "false"):
         raise ValueError("gui must be true or false")
@@ -62,7 +63,7 @@ def configure(context):
                         "--nominal", str(desc / "config/nominal_pose.json"),
                         "--controllers", str(control / "config/fixture_controllers.yaml"),
                         "--baseline", str(gazebo / "worlds/baseline.sdf"),
-                        "--output", str(tmp), "--gui-engine", gui_engine, "--walk-profile", walk_profile]
+                        "--output", str(tmp), "--shell",shell,"--gui-engine", gui_engine, "--walk-profile", walk_profile]
         if pose_stream == "true":
             command.append("--pose-stream")
         if walk_course=="true":
@@ -179,5 +180,6 @@ def generate_launch_description():
         DeclareLaunchArgument("balance",default_value="false",description="Isolated IMU posture-control experiment"),
         DeclareLaunchArgument("teleop",default_value="false",description="Open driving arena; no target distance"),
         DeclareLaunchArgument("walk_course",default_value="false",description="Add visual distance scale and streamed contacts"),
+        DeclareLaunchArgument("shell",default_value="baseline",choices=["baseline","industrial"]),
         OpaqueFunction(function=configure),
     ])

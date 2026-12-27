@@ -10,9 +10,18 @@ export PYTHONPATH="$ROOT/src/radscout_control/scripts:${PYTHONPATH:-}"
 GUI="${RADSCOUT_GUI:-false}"
 PANEL="${RADSCOUT_PANEL:-$GUI}"
 MOBILITY="${RADSCOUT_MOBILITY:-continuous}"
-[[ "$MOBILITY" == standard || "$MOBILITY" == continuous || "$MOBILITY" == continuous-baseline || "$MOBILITY" == dynamic ]] || exit 2
+[[ "$MOBILITY" == standard || "$MOBILITY" == continuous || "$MOBILITY" == continuous-baseline || "$MOBILITY" == dynamic || "$MOBILITY" == survey ]] || exit 2
 [[ "$GUI" == true || "$GUI" == false ]] || exit 2
 [[ "$PANEL" == true || "$PANEL" == false ]] || exit 2
+# Report same-user stale simulation processes before starting a test.
+python3 - <<'PYCHECK'
+import os
+from session_guard import conflicts
+found=conflicts("/proc","78","radscout_standing",os.getuid())
+if found:
+    print("RADSCOUT STARTUP BLOCKED: close the old simulation first: "+", ".join(f"PID {pid} ({cmd})" for pid,cmd in found),flush=True)
+    raise SystemExit(2)
+PYCHECK
 if timeout 8s gz service -l | grep -Fxq '/world/radscout_standing/control'; then
     echo "Close the previous RadScout simulation; no unrelated process will be killed." >&2
     exit 2
@@ -26,9 +35,16 @@ else
 fi
 echo "Mission evidence: $OUT"
 SIM=""
+DRIVER=""
 cleanup() {
     rc=$?
     trap - EXIT
+    if [[ -n "$DRIVER" ]]; then
+        kill -TERM -- "-$DRIVER" 2>/dev/null || true
+        sleep 1
+        kill -KILL -- "-$DRIVER" 2>/dev/null || true
+        wait "$DRIVER" 2>/dev/null || true
+    fi
     if [[ -n "$SIM" ]]; then
         kill -INT -- "-$SIM" 2>/dev/null || true
         sleep 5
@@ -45,11 +61,29 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 setsid stdbuf -oL -eL timeout --foreground 1000s ros2 launch radscout_control mission.launch.py mobility:="$MOBILITY" gui:="$GUI" panel:="$PANEL" automated:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
-if [[ "$MOBILITY" == dynamic ]]; then
-    timeout 950s python3 -B scripts/drive_dynamic_mission_test.py "$OUT" 2>&1 | tee "$OUT/driver.log"
+if [[ "$MOBILITY" == survey ]]; then
+    checker=(scripts/drive_survey_route_test.py "$OUT")
+elif [[ "$MOBILITY" == dynamic ]]; then
+    checker=(scripts/drive_dynamic_mission_test.py "$OUT")
 else
-    timeout 950s python3 -B scripts/drive_mission_test.py "$OUT" "$MOBILITY" 2>&1 | tee "$OUT/driver.log"
+    checker=(scripts/drive_mission_test.py "$OUT" "$MOBILITY")
 fi
+echo "Starting Gazebo and the automatic mission checker; live simulator details: $OUT/launch.log"
+setsid timeout --foreground 950s python3 -B "${checker[@]}" > >(tee "$OUT/driver.log") 2>&1 &
+DRIVER=$!
+# Fail immediately if launch exits, rather than waiting 170s for ROS telemetry.
+# Both process groups belong to this invocation; never kill by process name.
+finished=""
+if wait -n -p finished "$SIM" "$DRIVER"; then rc=0;else rc=$?;fi
+if [[ "$finished" == "$SIM" ]]; then
+    echo "FAIL: simulator launch exited before mission qualification (exit $rc)." >&2
+    exit 1
+elif [[ "$finished" != "$DRIVER" ]]; then
+    echo "FAIL: supervisor could not observe child completion (exit $rc)." >&2
+    exit 1
+fi
+DRIVER=""
+[[ "$rc" == 0 ]] || exit "$rc"
 test -s "$OUT/mission_summary.json"
 test ! -e "$OUT/failure.json"
 if [[ "$GUI" == true ]]; then

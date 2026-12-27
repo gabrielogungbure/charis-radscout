@@ -135,7 +135,7 @@ class Mission:
             if self.dwell_s>=DWELL_S:
                 self.event("dwell_verified",data,sim_s=self.dwell_s,arrival_xyz=list(self.dwell_pose),
                            synthetic_index=data["survey"]["latest"]["synthetic_index"])
-                self.phase="RETURN";self.transition("RETURN","Dwell complete; returning home",data)
+                self.after_dwell(data)
             return None,False
         # A request is pulsed until exactly one cycle is observed executing,
         # then immediately neutralised. No further request until stable hold.
@@ -178,6 +178,8 @@ class Mission:
         self.step={"cycle":n["cycle"]+1,"direction":direction,"time":now,"started":False}
         self.event("cycle_requested",data,direction=direction,requested_cycle=self.step["cycle"])
         return direction,False
+    def after_dwell(self,data):
+        self.phase="RETURN";self.transition("RETURN","Dwell complete; returning home",data)
     def snapshot(self,data):
         n=data.get("navigation") or {}
         return {"mission_id":self.id,"state":self.state,"detail":self.detail,"mode":self.mode,
@@ -287,7 +289,7 @@ class DynamicMission(Mission):
         if decision=="reached":return self.arrive(data,n,goal)
         # The mission driver accepts only the original fixed inspection waypoint
         # and home. No approximate or arbitrary goals enter the velocity path.
-        if (self.state=="OUTBOUND" and tuple(goal)!=SAFE_GOAL) or (self.state=="OUTBOUND" and decision!="forward") or (self.state=="RETURN" and decision!="reverse"):
+        if (self.state=="OUTBOUND" and not self.allowed_outbound(goal)) or (self.state=="OUTBOUND" and decision!="forward") or (self.state=="RETURN" and decision!="reverse"):
             self.transition("BLOCKED","Dynamic mission only qualifies forward inspection and reverse return",data);return None,False
         if not data.get("neutral"):return None,False
         if n["cycle"]-self.start_cycles>=8:
@@ -296,6 +298,7 @@ class DynamicMission(Mission):
                    "correction":False,"start_error":math.dist(n["xyz"][:2],goal)}
         self.event("segment_requested",data,direction=decision,requested_cycle=self.step["cycle"])
         return decision,False
+    def allowed_outbound(self,goal):return tuple(goal)==SAFE_GOAL
     def arrive(self,data,n,goal):
         if self.state=="OUTBOUND":
             self.outbound=math.dist(n["xyz"][:2],self.home)
@@ -308,3 +311,45 @@ class DynamicMission(Mission):
         return None,False
     def snapshot(self,data):
         return {**super().snapshot(data),"mobility":"dynamic","gait_cycles":data.get("gait_cycles",0)}
+
+class SurveyMission(DynamicMission):
+    """Supervised, ordered, two-waypoint inspection on the qualified corridor."""
+    def __init__(self):
+        super().__init__()
+        self.route_index=0;self.checkpoints=[];self.route_blocked=False
+    def start(self,data,lease,goal=SAFE_GOAL):
+        from route_core import ROUTE_POINTS
+        blocked=tuple(goal)==BLOCKED_GOAL
+        result=super().start(data,lease,BLOCKED_GOAL if blocked else ROUTE_POINTS[0])
+        if result[0]:
+            self.route_index=0;self.checkpoints=[];self.route_blocked=blocked
+        return result
+    def allowed_outbound(self,goal):
+        from route_core import ROUTE_POINTS
+        return not self.route_blocked and tuple(goal)==ROUTE_POINTS[self.route_index]
+    def target_packet(self):
+        from route_core import target_name
+        # The packet does not authorize movement. It labels the exact next
+        # segment; the exclusive Twist lease and drive admission remain required.
+        if self.state not in {"OUTBOUND","RETURN"} or not self.step:return None
+        goal=self.goal if self.state=="OUTBOUND" else self.home
+        name=target_name(goal,self.home,self.state=="RETURN")
+        return (name,self.step["cycle"]) if name else None
+    def after_dwell(self,data):
+        from route_core import ROUTE_POINTS
+        from survey_core import HIGH_INDEX
+        n=boundary(data);sample=data["survey"]["latest"]
+        row={"waypoint":self.route_index+1,"target":list(self.goal),
+             "cycle":n["cycle"],"xyz":n["xyz"],"index":sample["synthetic_index"],
+             "band":"HIGH" if sample["synthetic_index"]>=HIGH_INDEX else "BACKGROUND",
+             "dwell_sim_s":self.dwell_s}
+        self.checkpoints.append(row);self.event("survey_checkpoint",data,**row)
+        if self.route_index+1<len(ROUTE_POINTS):
+            self.route_index+=1;self.goal=ROUTE_POINTS[self.route_index]
+            self.phase="OUTBOUND";self.dwell_start=None;self.dwell_s=0.
+            self.transition("OUTBOUND",f"Checking survey waypoint {self.route_index+1}",data)
+        else:super().after_dwell(data)
+    def snapshot(self,data):
+        from route_core import ROUTE_POINTS
+        return {**super().snapshot(data),"mobility":"survey","route":list(ROUTE_POINTS),
+                "waypoint":self.route_index+1,"checkpoints":self.checkpoints}

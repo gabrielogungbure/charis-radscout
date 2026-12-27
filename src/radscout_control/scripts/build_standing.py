@@ -24,9 +24,10 @@ IMU_NAME = "body_imu"
 
 from walk_profile import get_profile, PROFILES
 from navigation_core import BOXES
+from industrial_shell import decorate
 
 
-def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False, adaptive=False, navigation=False):
+def build_standing_world(baseline, converted, pose_stream=False, walk_course=False, gui_engine="ogre2", walk_profile="short", teleop=False, balance=False, adaptive=False, navigation=False, shell="baseline"):
     tree = build_fixture_world(baseline, converted)
     world = tree.find("world")
     world.set("name", WORLD)
@@ -161,6 +162,8 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
                     mat=ET.SubElement(item,"material")
                     ET.SubElement(mat,"ambient").text="0.72 0.36 0.13 1"
                     ET.SubElement(mat,"diffuse").text="0.72 0.36 0.13 1"
+    if shell=="industrial":decorate(model,chassis)
+    elif shell!="baseline":raise ValueError("Unknown visual shell")
     return tree
 
 
@@ -190,6 +193,7 @@ def main():
     parser.add_argument('--dynamic', action='store_true')
     parser.add_argument('--adaptive', action='store_true')
     parser.add_argument('--navigation', action='store_true')
+    parser.add_argument('--shell', choices=('baseline','industrial'),default='baseline')
     parser.add_argument('--walk-profile', choices=tuple(PROFILES), default='short')
     parser.add_argument('--gui-engine', choices=('ogre2','ogre'), default='ogre2')
     args = parser.parse_args()
@@ -210,7 +214,7 @@ def main():
     ET.ElementTree(robot).write(urdf, encoding="utf-8", xml_declaration=True)
     result = subprocess.run(["gz", "sdf", "-p", str(urdf)], check=True, capture_output=True,
                             text=True, timeout=30)
-    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance,adaptive=args.adaptive,navigation=args.navigation)
+    root = build_standing_world(ET.parse(args.baseline).getroot(), ET.fromstring(result.stdout), pose_stream=args.pose_stream, walk_course=args.walk_course, gui_engine=args.gui_engine, walk_profile=args.walk_profile, teleop=args.teleop,balance=args.balance,adaptive=args.adaptive,navigation=args.navigation,shell=args.shell)
     sdf = args.output / "standing.sdf"
     ET.ElementTree(root).write(sdf, encoding="utf-8", xml_declaration=True)
     subprocess.run(["gz", "sdf", "-k", str(sdf)], check=True, timeout=30)

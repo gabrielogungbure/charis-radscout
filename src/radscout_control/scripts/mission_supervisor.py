@@ -12,10 +12,12 @@ from rclpy.utilities import remove_ros_args
 from geometry_msgs.msg import Twist
 from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
-from mission_core import Mission, ContinuousMission, DynamicMission, ACTIVE, IDLE_STATES
+from mission_core import Mission, ContinuousMission, DynamicMission, SurveyMission, ACTIVE, IDLE_STATES
 from navigation_core import SAFE_GOAL, BLOCKED_GOAL
 from teleop_core import encode
 from dynamic_drive_core import encode as encode_dynamic, CMD_TOPIC as DYNAMIC_CMD, PREFIX as DYNAMIC_PREFIX
+
+from route_core import TARGET_TOPIC,wire_target
 
 PREFIX="/radscout/mission"
 LEASE_S=2.
@@ -24,8 +26,9 @@ TELEMETRY_S=1.2
 class Supervisor(Node):
     def __init__(self,out,mobility="standard"):
         super().__init__("radscout_mission_supervisor")
-        self.dynamic=mobility=="dynamic"
-        self.fsm=DynamicMission() if self.dynamic else Mission() if mobility=="standard" else ContinuousMission();self.data={};self.received=-1e9;self.heartbeat=-1e9
+        self.route=mobility=="survey"
+        self.dynamic=mobility in ("dynamic","survey")
+        self.fsm=SurveyMission() if self.route else DynamicMission() if self.dynamic else Mission() if mobility=="standard" else ContinuousMission();self.data={};self.received=-1e9;self.heartbeat=-1e9
         self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True)
         self.log=self.out/"mission_events.jsonl"
         self.log.touch(exist_ok=False)
@@ -33,6 +36,7 @@ class Supervisor(Node):
         self.command_topic=DYNAMIC_CMD if self.dynamic else "/cmd_vel"
         self.drive_prefix=DYNAMIC_PREFIX if self.dynamic else "/radscout/teleop"
         self.pub=self.create_publisher(Twist,self.command_topic,1)
+        self.target_pub=self.create_publisher(String,TARGET_TOPIC,1) if self.route else None
         self.status=self.create_publisher(String,PREFIX+"/status",5)
         self.sub=self.create_subscription(String,self.drive_prefix+"/telemetry",self.on_data,1)
         self.lease_sub=self.create_subscription(Empty,PREFIX+"/heartbeat",self.on_heartbeat,1)
@@ -91,6 +95,14 @@ class Supervisor(Node):
             if not self.enable.service_is_ready():
                 self.fsm.fail("Drive enable service unavailable",self.data)
             else:self.enable_future=self.enable.call_async(Trigger.Request())
+        if self.route:
+            target=self.fsm.target_packet()
+            self.target_pub.publish(String(data=wire_target(target)))
+            # Never dispatch a Twist until the driver confirms the target
+            # for exactly this segment. No target changes can redirect an
+            # admitted segment (the driver has already latched its goal).
+            ack=self.data.get("route_ack")
+            if command and (not target or ack!=list(target)):command=None
         self.send(command);self.flush()
         status=self.fsm.snapshot(self.data)
         status["supervision_live"]=self.lease_ok(now)
@@ -108,7 +120,7 @@ class Supervisor(Node):
             tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(status,indent=2,allow_nan=False)+"\n");tmp.replace(path)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True);p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline","dynamic"),default="standard")
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True);p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline","dynamic","survey"),default="standard")
     args=p.parse_args(remove_ros_args(sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!="radscout_standing":
         raise SystemExit("Use isolated mission launch")

@@ -34,11 +34,12 @@ from pose_stream import HoldRecorder
 from survey_core import SurveyRecorder
 from navigation_ros import NavigationRecorder
 from dynamic_navigation_core import DynamicCorridor
+from route_core import TARGET_TOPIC, decode_target, acknowledged, target_goal, HOME
 
 
 class DriveMonitor(BalanceMonitor):
     scope="dynamic_drive"
-    def __init__(self,report=None):
+    def __init__(self,report=None,route=False):
         super().__init__()
         self.gate=Gate()
         self.telemetry_pub=self.create_publisher(String,PREFIX+"/telemetry",10)
@@ -50,6 +51,13 @@ class DriveMonitor(BalanceMonitor):
         self.navigation=NavigationRecorder(self,report) if report else None
         self.survey=SurveyRecorder(report/"survey.csv") if report else None
         self.endpoint=0
+        self.route=route;self.route_packet=None
+        self.route_sub=self.create_subscription(String,TARGET_TOPIC,self.on_route_target,1) if route else None
+    def on_route_target(self,msg):
+        self.route_packet=(decode_target(msg.data),time.monotonic())
+    def route_ack(self):
+        if not self.route:return None
+        return acknowledged(self.route_packet,time.monotonic(),self.endpoint+1,self.count_publishers(TARGET_TOPIC))
     def receive(self,msg):
         if self.count_publishers(CMD_TOPIC)!=1:
             self.gate.stop("Exactly one command publisher required");return
@@ -83,7 +91,8 @@ class DriveMonitor(BalanceMonitor):
             state=data["state"]
             data.update(gait_cycles=self.cycles,cycles=self.endpoint,mobility="dynamic",
                 executing_cycle=self.session if state in ("RUNNING","STOPPING","HOLDING") else None,
-                navigation=self.navigation.snapshot(),survey=self.survey.snapshot(),pose_stale=live is None)
+                navigation=self.navigation.snapshot(),survey=self.survey.snapshot(),pose_stale=live is None,
+                route_ack=self.route_ack())
         data["adaptive"]={"live":live,"contact_states":{l:("CONTACT" if l in self.positive_feet else "OPEN") for l in LEGS},
             "trim_rad":self.command,"stage":data["state"]}
         self.telemetry_pub.publish(String(data=json.dumps(data,allow_nan=False)))
@@ -109,6 +118,7 @@ def qualification_hold(node,monitor,nominal,reference,duration=2.):
     return verified,{"duration_s":elapsed,"observations":len(rec.samples)}
 
 def trial(args):
+    if args.survey_route and not args.navigation:raise ValueError("Survey requires navigation")
     parent=Path("log/radscout-dynamic-drive");parent.mkdir(parents=True,exist_ok=True)
     out=args.report_dir or Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     out.mkdir(parents=True,exist_ok=True)
@@ -123,7 +133,7 @@ def trial(args):
     g,m=load_geometries(root),mass_properties(root)
     gait=DriveGait(g,m,nominal)
     print(f"PASS: all 24 interactive direction/speed plans reachable; peak nominal joint rate {gait.preflight_live():.2f} rad/s.",flush=True)
-    rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor(out if args.navigation else None)
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor(out if args.navigation else None,args.survey_route)
     executor=SingleThreadedExecutor();executor.add_node(monitor)
     stream=monitor.buffer;worker=MonitorWorker(executor,rclpy.ok,stream.fail,(ExternalShutdownException,ShutdownException));worker.start()
     joint_qos=copy(qos_profile_sensor_data);joint_qos.depth=1
@@ -172,8 +182,17 @@ def trial(args):
         while rclpy.ok():
             pose=current();monitor.positive_feet=sorted(monitor.positive())
             if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Exactly one command publisher required")
-            admission=(lambda req:corridor.admission(monitor.navigation.snapshot(),pose.xyz,pose.rpy[2],req,monitor.endpoint)) if corridor else None
-            request=monitor.gate.start(math.hypot(*pose.xyz[:2])<START_RADIUS,admit=admission)
+            segment_goal=None;route_token=monitor.route_ack()
+            def admission(req):
+                nonlocal segment_goal
+                if monitor.route:
+                    fresh=monitor.route_ack()
+                    if fresh is None or fresh!=route_token:return "No fresh acknowledged survey target"
+                    token,_=fresh
+                    if (token==HOME)!=(req.direction=="reverse"):return "Survey target direction mismatch"
+                    segment_goal=target_goal(token,corridor.home)
+                return corridor.admission(monitor.navigation.snapshot(),pose.xyz,pose.rpy[2],req,monitor.endpoint,segment_goal)
+            request=monitor.gate.start(math.hypot(*pose.xyz[:2])<START_RADIUS,admit=admission if corridor else None)
             if request is None:
                 # Verify idle geometry instead of silently accepting drift.
                 if math.dist(pose.xyz,start[0])>.025 or abs(angle_delta(pose.rpy[2],start[1]))>.045:
@@ -204,7 +223,7 @@ def trial(args):
                 if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Command publisher unavailable or ambiguous")
                 if corridor:
                     reason=corridor.guard(monitor.navigation.snapshot(),pose.xyz,pose.rpy[2],request.direction,
-                        oscillator.progress,t,oscillator.stopping)
+                        oscillator.progress,t,oscillator.stopping,segment_goal)
                     if reason:monitor.gate.stop(reason)
                 desired=monitor.gate.next()
                 if desired and corridor and desired!=request:
@@ -295,6 +314,7 @@ def trial(args):
                 "heading_change_rad":heading_change,"native_heading_delta_rad":angle_delta(held[1],start[1]),
                 "sim_s":last_t,"steady_speed_mps":steady_speed,"elapsed_samples":sample_total,"paired_lifts":paired,
                 "max_tracking_error_rad":max_tracking,"max_roll_pitch_rad":max_tilt,"max_joint_pose_skew_s":max_skew,"hold":hold}
+            if monitor.route:row.update(route_target=route_token[0],route_goal=list(segment_goal))
             log("sessions.jsonl",row);print("STOPPED:",json.dumps(row),flush=True)
             total_travel+=math.hypot(dx,dy);start=held;native_record(held)
             record_endpoint(monitor.session,held)
@@ -313,7 +333,7 @@ def trial(args):
         # Launch may signal twice as the GUI and world shut down together.
         # Finish joining the worker while the ROS context is still valid.
         signal.signal(signal.SIGINT,signal.SIG_IGN)
-        if released:pause()
+        if released:pause(quiet=True)
         return 0
     finally:
         worker.close();node.destroy_node();monitor.destroy_node()
@@ -321,5 +341,9 @@ def trial(args):
         (out/"cleanup.json").write_text(json.dumps({"status":"pass","monitor_worker_joined":True})+"\n")
     return 0
 
+def configure(p):
+    p.add_argument("--navigation",action="store_true")
+    p.add_argument("--survey-route",action="store_true")
+
 if __name__=="__main__":
-    raise SystemExit(main(trial_fn=trial,description=__doc__,configure_parser=lambda p:p.add_argument("--navigation",action="store_true")))
+    raise SystemExit(main(trial_fn=trial,description=__doc__,configure_parser=configure))

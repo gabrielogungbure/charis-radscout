@@ -122,10 +122,11 @@ class BalanceMonitor(PoseSubscriber):
         return imu
 
 
-def pause():
+def pause(quiet=False):
     try:
         subprocess.run(["gz","service","-s",f"/world/{WORLD}/control","--reqtype","gz.msgs.WorldControl",
-            "--reptype","gz.msgs.Boolean","--timeout","3000","--req","pause: true"],timeout=5,check=False)
+            "--reptype","gz.msgs.Boolean","--timeout","1000" if quiet else "3000","--req","pause: true"],timeout=2 if quiet else 5,check=False,
+            stdout=subprocess.DEVNULL if quiet else None,stderr=subprocess.DEVNULL if quiet else None)
     except subprocess.SubprocessError:
         pass
 

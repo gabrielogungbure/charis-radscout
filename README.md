@@ -8,6 +8,8 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
+**v0.13.0 — multi-waypoint industrial survey qualification.** [Route and industrial concept](docs/INDUSTRIAL_SURVEY.md): two independently verified survey stations, static occupancy map and synthetic hotspot indication, automatic home return, combined fault tests, and a new original visual shell using the existing physical robot. Run `bash scripts/run_acceptance.sh --survey --gui`, then `bash scripts/launch_drive.sh survey`. Previous dynamic mission and keyboard modes remain available.
+
 **v0.12.0 — supervised dynamic inspection mission.** [Dynamic mission qualification](docs/DYNAMIC_MISSION.md): use the faster continuous gait with the original static inspection map, independent braking and supervised pause/abort/return. Run `bash scripts/run_acceptance.sh --dynamic-mission --gui` then `bash scripts/launch_drive.sh mission`. v0.11.1 keyboard drive and v0.9.2 crawl mission are still available separately.
 
 **v0.11.1 — interactive dynamic drive with synchronized feedback.** Owner v0.11.0 automated acceptance passed; a short manual fast start followed by a sustained restart tripped the tracking guard. The updated loop uses latest joint feedback and pairs pose/joint stamps within 25 ms; guard limits remain unchanged. [Drive qualification and controls](docs/DYNAMIC_DRIVE.md): forward/reverse, turning/curves, deadman, speed presets and distinct dynamic/crawl launch modes. Run `bash scripts/run_acceptance.sh --drive --gui`, then `bash scripts/launch_drive.sh dynamic`.

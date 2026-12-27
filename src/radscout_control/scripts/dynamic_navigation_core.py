@@ -65,18 +65,18 @@ class DynamicCorridor:
         self.home=tuple(home)
     def goal(self,direction):
         return SAFE_GOAL if direction=="forward" else self.home
-    def admission(self,snapshot,xyz,yaw,request,cycle):
+    def admission(self,snapshot,xyz,yaw,request,cycle,goal=None):
         if request.direction not in ("forward","reverse"):return "Dynamic navigation supports straight segments only"
         if request.speed!="fast":return "Mission requires qualified Fast profile"
         if (not snapshot or snapshot["cycle"]!=cycle or math.dist(xyz,snapshot["xyz"])>.015 or
                 abs(math.remainder(yaw-snapshot["yaw_rad"],2*math.pi))>.025):
             return "Missing corroborated boundary scan"
-        goal=self.goal(request.direction)
+        goal=self.goal(request.direction) if goal is None else goal
         decision,why=mission_waypoint(snapshot,goal,GOAL_TOL if request.direction=="forward" else HOME_TOL)
         if decision=="reached":return "Waypoint already reached"
         if decision!=request.direction:return why if decision=="blocked" else "Requested direction would pass waypoint"
         return None
-    def guard(self,snapshot,xyz,yaw,direction,progress,elapsed,stopping):
+    def guard(self,snapshot,xyz,yaw,direction,progress,elapsed,stopping,goal=None):
         """Return controlled-stop reason; fail immediately on lost live clearance."""
         if not snapshot:raise RuntimeError("Dynamic navigation lost observed map")
         grid=snapshot["grid"];xy=xyz[:2]
@@ -89,7 +89,7 @@ class DynamicCorridor:
         end=(xy[0]+sign*reserve*math.cos(yaw),xy[1]+sign*reserve*math.sin(yaw))
         if stopping:return None
         if elapsed>MAX_SEGMENT_S:return "Dynamic segment time limit reached"
-        goal=self.goal(direction)
+        goal=self.goal(direction) if goal is None else goal
         remain=sign*(goal[0]-xy[0])
         # The intent is to brake before the waypoint; the supervisor checks
         # actual corroborated endpoint tolerance and never assumes arrival.

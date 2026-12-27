@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.0 — multi-waypoint industrial survey
+- Ordered, allowlisted 0.125 m and 0.250 m survey stops with native endpoint corroboration, 5 simulated seconds of stationary dwell per waypoint, synthetic high-index classification, independent driver braking and automatic return home.
+- New original amber/graphite industrial quadruped visual shell; baseline geometry, collisions, masses, joint and contact sensor definitions unchanged. Visual optics are illustrative, not operational sensors.
+- Startup preflight reports stale same-user Gazebo processes; mission acceptance watches the launch and checker processes together and fails immediately on early launch exit. Mission dashboard handles normal SIGINT shutdown, with a bounded best-effort simulator pause on operator exit.
+- Combined qualification includes obstacle refusal, pause and resume, two survey stations, home recovery, abort, lost supervision, and final stable standing; retains all v0.12 motion bounds.
+
+
 ## v0.12.0 — Supervised dynamic inspection mission
 
 - Owner confirmed v0.11.1 manual Fast restart. Integrate its synchronized dynamic controller into the existing static inspection scene and supervised mission service interface, retaining all dynamic tracking/attitude/contact limits and the separate crawl and keyboard launches.

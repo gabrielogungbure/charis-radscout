@@ -23,10 +23,11 @@ def configure(context):
         parent=Path("log/radscout-mission");parent.mkdir(parents=True,exist_ok=True)
         report=tempfile.mkdtemp(prefix="run-",dir=parent)
     print(f"Mission evidence: {Path(report).resolve()}",flush=True)
-    if mobility=="dynamic":
+    if mobility in ("dynamic","survey"):
         navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/dynamic_drive.launch.py")),
             launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
-                "panel":"false","navigation":"true","report_dir":report}.items())
+                "panel":"false","navigation":"true","survey_route":"true" if mobility=="survey" else "false",
+                "shell":"industrial" if mobility=="survey" else "baseline","report_dir":report}.items())
     else:
         navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/navigation.launch.py")),
             launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
@@ -44,7 +45,7 @@ def configure(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("mobility",default_value="continuous",choices=["standard","continuous","continuous-baseline","dynamic"]),
+        DeclareLaunchArgument("mobility",default_value="continuous",choices=["standard","continuous","continuous-baseline","dynamic","survey"]),
         DeclareLaunchArgument("gui",default_value="true"),
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
         DeclareLaunchArgument("panel",default_value="true",choices=["true","false"],description="Display the mission console"),

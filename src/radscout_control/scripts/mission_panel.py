@@ -45,20 +45,21 @@ class Panel(Node):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--observe-only",choices=("true","false"),default="false")
     p.add_argument("--mobility",default="continuous")
-    args=p.parse_args(remove_ros_args(sys.argv)[1:]);dynamic=args.mobility=="dynamic"
+    args=p.parse_args(remove_ros_args(sys.argv)[1:]);route=args.mobility=="survey";dynamic=args.mobility in ("dynamic","survey")
     rclpy.init();node=Panel(args.observe_only=="true",dynamic)
     root=tk.Tk();root.title("RadScout | Mission control");root.geometry("690x795");root.minsize(590,650)
     bg="#101820";teal="#66ddcb";fg="#e4edf0";root.configure(bg=bg)
     def label(text,size=12,color=fg):
         w=tk.Label(root,text=text,bg=bg,fg=color,font=("DejaVu Sans",size),anchor="w",justify="left",wraplength=625)
         w.pack(fill="x",padx=18,pady=3);return w
-    label("RadScout dynamic mission" if dynamic else "RadScout mission control",21,"#f3f7f8")
+    label("RadScout industrial survey" if route else "RadScout dynamic mission" if dynamic else "RadScout mission control",21,"#f3f7f8")
     state=label("WAITING — simulator startup",14,teal)
     metrics=label("World position  —    |    Cycles  —    |    Survey  —",12)
     dwell=label("Inspection dwell  —",12)
+    if route:survey_line=label("Waypoint survey —",11)
     controls=tk.Frame(root,bg=bg);controls.pack(fill="x",padx=18,pady=8)
     buttons={}
-    for i,(action,title) in enumerate(zip(ACTIONS,("Start inspection","Test blocked goal","Pause","Resume","Abort / stop","Return home"))):
+    for i,(action,title) in enumerate(zip(ACTIONS,("Start survey" if route else "Start inspection","Test blocked goal","Pause","Resume","Abort / stop","Return home"))):
         b=tk.Button(controls,text=title,command=lambda a=action:node.request(a),font=("DejaVu Sans",10,"bold"),
                     relief="flat",padx=10,pady=8,bg="#dce6e6" if action!="abort" else "#e6b89e",fg="#10242c")
         b.grid(row=i//3,column=i%3,sticky="ew",padx=3,pady=3);controls.grid_columnconfigure(i%3,weight=1);buttons[action]=b
@@ -66,6 +67,7 @@ def main():
     canvas=tk.Canvas(root,bg="#26343e",highlightthickness=0)
     canvas.pack(fill="both",expand=True,padx=18,pady=8)
     label("White: free   •   Grey: unknown   •   Orange: obstacle   •   Blue: robot",10)
+    if route:label("Teal: survey waypoint   •   Magenta: high synthetic index (not radiation dose)",10)
     label("Static simulation • verified endpoint map • controlled deceleration" if dynamic else "Static simulation • verified endpoint map • stop at cycle boundary",10)
     last=[None];closed=[False];visible=[False]
     def tick():
@@ -85,6 +87,11 @@ def main():
                 metrics.configure(text=f"X {xyz[0]:+.3f} m    Y {xyz[1]:+.3f} m    |    {velocity*100:.1f} cm/s   |   Segments {s.get('cycles',0)}   |   Survey {(data.get('survey') or {}).get('samples',0)}")
             else:metrics.configure(text=f"X {xyz[0]:+.3f} m   Y {xyz[1]:+.3f} m   |   Cycles {s.get('cycles',0)}   |   Survey {(data.get('survey') or {}).get('samples',0)}")
         dwell.configure(text=f"Inspection dwell {s.get('dwell_sim_s',0):.1f} / {s.get('dwell_required_s',5):.1f} simulated s")
+        if route:
+            checkpoints=s.get("checkpoints") or []
+            peak=(data.get("survey") or {}).get("peak_index")
+            high=sum(p["band"]=="HIGH" for p in checkpoints)
+            survey_line.configure(text=f"Waypoints {len(checkpoints)}/2  |  High-index stops {high}  |  Peak index {peak:.3f}" if peak is not None else "Waypoints 0/2  |  Awaiting verified samples")
         if not node.observe:response.configure(text=node.result or ("Supervision active" if s.get("supervision_live") else "Awaiting supervision"))
         available={"start":mode in ("IDLE","COMPLETE","BLOCKED","ABORTED"),
                    "start_blocked":mode in ("IDLE","COMPLETE","BLOCKED","ABORTED"),
@@ -113,10 +120,18 @@ def main():
                         if not -span/2-res<x<span/2:continue
                         a,b=point(x,y);c,d=point(x+res,y+res)
                         canvas.create_rectangle(a,d,c,b,fill=colors[n["grid"][j*size+i]],outline="")
-                for goal,color,name,offset in ((s.get("home") or (0.,0.),"#124a58","HOME",16),
-                        (SAFE_GOAL,"#087c75","INSPECT",-15),(BLOCKED_GOAL,"#9f3325","BLOCKED",-15)):
+                goals=[(s.get("home") or (0.,0.),"#124a58","HOME",16),(BLOCKED_GOAL,"#9f3325","BLOCKED",-15)]
+                if route:
+                    from route_core import ROUTE_POINTS
+                    goals.extend((p,"#087c75",f"WP{i+1}",-18-19*i) for i,p in enumerate(ROUTE_POINTS))
+                else:goals.append((SAFE_GOAL,"#087c75","INSPECT",-15))
+                for goal,color,name,offset in goals:
                     x,y=point(*goal);canvas.create_oval(x-5,y-5,x+5,y+5,outline=color,width=2)
                     canvas.create_text(x,y+offset,text=name,fill=color,font=("DejaVu Sans",9,"bold"))
+                if route:
+                    for pt in (data.get("survey") or {}).get("points",[]):
+                        x,y=point(*pt[:2]);c="#b12880" if pt[2]>=.60 else "#389bab"
+                        canvas.create_rectangle(x-3,y-3,x+3,y+3,fill=c,outline="white")
                 if data.get("path") and not dynamic:
                     coords=[v for p in data["path"] for v in point(*p)]
                     if len(coords)>=4:canvas.create_line(*coords,fill="#137b92",width=1)
@@ -136,6 +151,7 @@ def main():
     def close():closed[0]=True;root.destroy()
     root.protocol("WM_DELETE_WINDOW",close);root.after(100,tick)
     try:root.mainloop()
+    except KeyboardInterrupt:pass
     finally:
         node.destroy_node()
         if rclpy.ok():rclpy.shutdown()
