@@ -66,11 +66,14 @@ def main():
     canvas.pack(fill="both",expand=True,padx=18,pady=8)
     label("White: free   •   Grey: unknown   •   Orange: obstacle   •   Blue: robot",10)
     label("Static simulation • verified endpoint map • stop at cycle boundary",10)
-    last=[None];closed=[False]
+    last=[None];closed=[False];visible=[False]
     def tick():
         if closed[0]:return
         for _ in range(3):rclpy.spin_once(node,timeout_sec=0.)
         node.poll();s=node.status;data=node.drive;n=data.get("navigation")
+        if not visible[0] and root.winfo_viewable():
+            visible[0]=True
+            print("MISSION PANEL VISIBLE: "+("read-only" if node.observe else "interactive"),flush=True)
         live=time.monotonic()-node.receipt<2 and s.get("telemetry_live")
         mode=s.get("state","WAITING")
         state.configure(text=f"{mode} — {s.get('detail','Waiting for mission supervisor')}" if live else "WAITING / STALE — awaiting live telemetry")

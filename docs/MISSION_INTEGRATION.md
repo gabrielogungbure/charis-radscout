@@ -85,3 +85,15 @@ waypoints, curved routes, dynamic obstacles, native sensor localisation,
 more realistic model geometry, and higher-speed gaits require independent
 qualification. The single combined live run and offline transitions are
 an integration gate, not the original three independent repeatability runs.
+
+## v0.9.1 console-only qualification
+
+Owner mission acceptance passed, but the console was skipped because the nested
+teleoperation launch disabled its own panel using the same launch configuration
+name. v0.9.1 captures the outer selection before processing the nested launch.
+The focused CI test launches a real Tk window under a virtual X11 display,
+checks interactive supervision and a blocked target (zero walking cycles), and
+checks the visible read-only console has no heartbeat publisher. The graphical
+mission acceptance also now requires a visibility marker. No need to repeat the
+previous mission for the launcher-only correction. To verify locally, build the
+new version and open the interactive console using the command above.

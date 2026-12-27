@@ -44,3 +44,9 @@ SIM=$!
 timeout 950s python3 -B scripts/drive_mission_test.py "$OUT" 2>&1 | tee "$OUT/driver.log"
 test -s "$OUT/mission_summary.json"
 test ! -e "$OUT/failure.json"
+if [[ "$GUI" == true ]]; then
+    grep -Fq "MISSION PANEL VISIBLE: read-only" "$OUT/launch.log" || {
+        echo "FAIL: mission dashboard was requested but no visible window was confirmed." >&2
+        exit 1
+    }
+fi

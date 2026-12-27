@@ -5,7 +5,6 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             OpaqueFunction, RegisterEventHandler, EmitEvent)
-from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -14,6 +13,10 @@ from launch_ros.actions import Node
 
 def configure(context):
     root=Path(get_package_share_directory("radscout_control"))
+    # Capture outer launch options before the nested navigation/teleop
+    # launches set their own (shared) "panel" configuration to false.
+    show_panel=LaunchConfiguration("panel").perform(context).lower()=="true"
+    observe_only=LaunchConfiguration("automated").perform(context)
     report=LaunchConfiguration("report_dir").perform(context)
     if not report:
         parent=Path("log/radscout-mission");parent.mkdir(parents=True,exist_ok=True)
@@ -24,18 +27,20 @@ def configure(context):
                           "map_panel":"false","report_dir":report}.items())
     supervisor=Node(package="radscout_control",executable="mission_supervisor.py",
                     arguments=["--report-dir",report],output="screen",emulate_tty=True)
-    panel=Node(package="radscout_control",executable="mission_panel.py",
-        arguments=["--observe-only",LaunchConfiguration("automated")],output="screen",
-        condition=IfCondition(LaunchConfiguration("panel")))
-    return [navigation,
-            RegisterEventHandler(OnProcessExit(target_action=supervisor,on_exit=[EmitEvent(event=Shutdown(reason="Mission supervisor exited"))])),
-            supervisor,panel]
+    actions=[navigation,
+             RegisterEventHandler(OnProcessExit(target_action=supervisor,on_exit=[EmitEvent(event=Shutdown(reason="Mission supervisor exited"))])),
+             supervisor]
+    if show_panel:
+        panel=Node(package="radscout_control",executable="mission_panel.py",
+            arguments=["--observe-only",observe_only],output="screen",emulate_tty=True)
+        actions.append(panel)
+    return actions
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui",default_value="true"),
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
-        DeclareLaunchArgument("panel",default_value="true"),
+        DeclareLaunchArgument("panel",default_value="true",choices=["true","false"],description="Display the mission console"),
         DeclareLaunchArgument("automated",default_value="false",choices=["true","false"],
                               description="Read-only display; automated tester owns supervision lease"),
         DeclareLaunchArgument("report_dir",default_value=""),

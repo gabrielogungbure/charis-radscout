@@ -1,0 +1,58 @@
+name: RadScout mission console launch acceptance
+on:
+  push:
+    branches: ['feat/v0.9.1-mission-gui']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ros:jazzy-ros-base-noble
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install Jazzy, Harmonic and virtual X11 display
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates \
+            ros-jazzy-ament-cmake ros-jazzy-xacro python3-colcon-common-extensions \
+            ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
+            ros-jazzy-ros2-control ros-jazzy-joint-state-broadcaster ros-jazzy-joint-trajectory-controller \
+            ros-jazzy-robot-state-publisher ros-jazzy-gz-tools-vendor ros-jazzy-sdformat-vendor \
+            ros-jazzy-ros-gz-interfaces ros-jazzy-std-srvs python3-tk xvfb xauth xdotool
+      - name: Retrieve exact triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
+      - name: Offline tests and build
+        run: |
+          python3 -B -m unittest discover -s tests
+          source /opt/ros/jazzy/setup.bash
+          colcon build --symlink-install
+      - name: Interactive mission panel and observed map
+        run: xvfb-run -a -s "-screen 0 1280x900x24" bash scripts/check_mission_gui.sh interactive
+      - name: Read-only automated test panel
+        run: xvfb-run -a -s "-screen 0 1280x900x24" bash scripts/check_mission_gui.sh read-only
+      - name: Preserve GUI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radscout-mission-gui-evidence
+          path: log/radscout-mission-gui/
+          if-no-files-found: ignore
+          retention-days: 14

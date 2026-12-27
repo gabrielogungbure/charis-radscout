@@ -8,7 +8,9 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
-**v0.9.0 development — supervised inspection mission.** [Mission integration](docs/MISSION_INTEGRATION.md) adds an operator mission console, explicit pause/resume/abort and return, waypoint rejection, measured inspection dwell, supervision lease and event evidence. `bash scripts/run_acceptance.sh --gui` exercises the combined mission automatically. The interactive console is launched via `ros2 launch radscout_control mission.launch.py` after building and sourcing. Live qualification pending.
+**v0.9.1 — mission console launch correction.** Preserve parent GUI selection before child teleop switches off its own panel; add real X11 window and supervision smoke checks without a walking trial. No changes to mission, gait or sensors.
+
+**v0.9.0 accepted — supervised inspection mission.** [Mission integration](docs/MISSION_INTEGRATION.md) adds an operator mission console, explicit pause/resume/abort and return, waypoint rejection, measured inspection dwell, supervision lease and event evidence. `bash scripts/run_acceptance.sh --gui` exercises the combined mission automatically. The interactive console is launched via `ros2 launch radscout_control mission.launch.py` after building and sourcing. Owner and CI accepted all required stages (9 cycles, 10 samples, final recovery 2.0 cm); graphical launcher correction in v0.9.1.
 
 **v0.8.0 accepted — navigation and inspection.** [Navigation integration](docs/NAVIGATION_INTEGRATION.md) adds solid static industrial obstacles, ideal CPU 2D ranging, observed occupancy map, straight waypoint supervision, and independent cycle admission refusal for blocked corridors. Run the combined acceptance with `bash scripts/run_acceptance.sh --gui`. No native LiDAR, dynamic obstacle or SLAM claim. Owner and CI verified 0.259 m outbound, 0.780 to 0.521 m forward range, obstacle refusal and 0.064 m home error; all required tests passed.
 

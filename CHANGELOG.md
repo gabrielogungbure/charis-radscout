@@ -1,10 +1,16 @@
 # Changelog
 
-## v0.9.0 — Supervised inspection mission (development)
+## v0.9.1 — Mission console launch correction
+
+- Owner accepted the complete v0.9 mission (9 verified cycles, 10 survey samples and 2.0 cm recovery home error) but reported the console did not launch.
+- Capture the mission console selection before nested teleop disables its own panel, preserving the parent's interactive or read-only choice.
+- Add separate actual X11 window visibility and supervision ownership smoke test and make the graphical acceptance require a visible console marker. No motion/profile changes; no need to repeat the owner-qualified mission to verify the launcher.
+
+## v0.9.0 — Supervised inspection mission (owner accepted)
 
 - Owner verified v0.8 on Ubuntu/Gazebo with all required acceptance stages passing and matching CI measurements.
 - Add pure mission FSM, ROS services and supervision lease, operator dashboard, verified cycle-boundary pause/resume/abort and return, five simulated seconds of inspection dwell, native endpoint evidence and mission events.
-- Default combined acceptance exercises blocked goal, inspection, pause/resume, return, explicit abort, heartbeat loss and explicit recovery in one world. Keep previous navigation regression under --full and independent gait guards unchanged. 194 offline tests; live qualification pending.
+- Default combined acceptance exercises blocked goal, inspection, pause/resume, return, explicit abort, heartbeat loss and explicit recovery in one world. Keep previous navigation regression under --full and independent gait guards unchanged. 194 offline tests; CI and owner mission acceptance passed.
 
 ## v0.8.0 — Navigation and inspection (owner accepted)
  
