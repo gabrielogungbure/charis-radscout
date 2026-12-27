@@ -38,8 +38,8 @@ def configure(context):
     if dynamic not in ("true","false") or (dynamic=="true" and balance!="true"):
         raise ValueError("Dynamic servo needs isolated balance world")
     navigation=LaunchConfiguration("navigation").perform(context).lower()
-    if navigation not in ("false","true") or (navigation=="true" and teleop!="true"):
-        raise ValueError("Navigation requires teleoperation")
+    if navigation not in ("false","true") or (navigation=="true" and teleop!="true" and dynamic!="true"):
+        raise ValueError("Navigation requires compact teleoperation or dynamic drive")
     adaptive=LaunchConfiguration("adaptive").perform(context).lower()
     if adaptive not in ("true","false") or (adaptive=="true" and (teleop!="true" or balance=="true")):
         raise ValueError("Adaptive sensor mode requires teleoperation")

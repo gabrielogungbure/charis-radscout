@@ -124,11 +124,14 @@ class Gate:
                     self.stop("Opposite direction; release keys before restarting")
                 else:self.desired=request;self.last=self.clock()
             return True
-    def start(self,can_start):
+    def start(self,can_start,admit=None):
         with self.lock:
             self.tick()
             if self.state in ("READY","STOPPED") and self.neutral and self.desired is not None:
                 if not can_start:self.stop("Arena boundary");self.detail="Arena boundary; relaunch";return None
+                reason=admit(self.desired) if admit else None
+                if reason:
+                    self.stop(reason);self.reason=reason;self.detail=reason;return None
                 self.active=self.desired;self.state="RUNNING";self.detail="Continuous diagonal gait";self.reason=None
                 return self.active
             return None

@@ -15,11 +15,11 @@ from mission_supervisor import PREFIX
 
 ACTIONS=("start","start_blocked","pause","resume","abort","return_home")
 class Panel(Node):
-    def __init__(self,observe_only):
+    def __init__(self,observe_only,dynamic=False):
         super().__init__("radscout_mission_panel")
         self.observe=observe_only;self.status={};self.drive={};self.receipt=0.
         self.sub=self.create_subscription(String,PREFIX+"/status",self.on_status,1)
-        self.dsub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_drive,1)
+        self.dsub=self.create_subscription(String,"/radscout/dynamic/telemetry" if dynamic else "/radscout/teleop/telemetry",self.on_drive,1)
         self.heartbeat=None if observe_only else self.create_publisher(Empty,PREFIX+"/heartbeat",1)
         self.mission_clients={} if observe_only else {a:self.create_client(Trigger,PREFIX+"/"+a) for a in ACTIONS}
         self.future=None;self.result=""
@@ -44,14 +44,15 @@ class Panel(Node):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--observe-only",choices=("true","false"),default="false")
-    args=p.parse_args(remove_ros_args(sys.argv)[1:])
-    rclpy.init();node=Panel(args.observe_only=="true")
+    p.add_argument("--mobility",default="continuous")
+    args=p.parse_args(remove_ros_args(sys.argv)[1:]);dynamic=args.mobility=="dynamic"
+    rclpy.init();node=Panel(args.observe_only=="true",dynamic)
     root=tk.Tk();root.title("RadScout | Mission control");root.geometry("690x795");root.minsize(590,650)
     bg="#101820";teal="#66ddcb";fg="#e4edf0";root.configure(bg=bg)
     def label(text,size=12,color=fg):
         w=tk.Label(root,text=text,bg=bg,fg=color,font=("DejaVu Sans",size),anchor="w",justify="left",wraplength=625)
         w.pack(fill="x",padx=18,pady=3);return w
-    label("RadScout mission control",21,"#f3f7f8")
+    label("RadScout dynamic mission" if dynamic else "RadScout mission control",21,"#f3f7f8")
     state=label("WAITING — simulator startup",14,teal)
     metrics=label("World position  —    |    Cycles  —    |    Survey  —",12)
     dwell=label("Inspection dwell  —",12)
@@ -65,7 +66,7 @@ def main():
     canvas=tk.Canvas(root,bg="#26343e",highlightthickness=0)
     canvas.pack(fill="both",expand=True,padx=18,pady=8)
     label("White: free   •   Grey: unknown   •   Orange: obstacle   •   Blue: robot",10)
-    label("Static simulation • verified endpoint map • stop at cycle boundary",10)
+    label("Static simulation • verified endpoint map • controlled deceleration" if dynamic else "Static simulation • verified endpoint map • stop at cycle boundary",10)
     last=[None];closed=[False];visible=[False]
     def tick():
         if closed[0]:return
@@ -78,7 +79,11 @@ def main():
         mode=s.get("state","WAITING")
         state.configure(text=f"{mode} — {s.get('detail','Waiting for mission supervisor')}" if live else "WAITING / STALE — awaiting live telemetry")
         if n:
-            metrics.configure(text=f"X {n['xyz'][0]:+.3f} m   Y {n['xyz'][1]:+.3f} m   |   Cycles {s.get('cycles',0)}   |   Survey {(data.get('survey') or {}).get('samples',0)}")
+            xyz=data.get("xyz",n["xyz"]) if dynamic else n["xyz"]
+            if dynamic:
+                velocity=(data.get("metrics") or {}).get("measured_speed_mps",0.)
+                metrics.configure(text=f"X {xyz[0]:+.3f} m    Y {xyz[1]:+.3f} m    |    {velocity*100:.1f} cm/s   |   Segments {s.get('cycles',0)}   |   Survey {(data.get('survey') or {}).get('samples',0)}")
+            else:metrics.configure(text=f"X {xyz[0]:+.3f} m   Y {xyz[1]:+.3f} m   |   Cycles {s.get('cycles',0)}   |   Survey {(data.get('survey') or {}).get('samples',0)}")
         dwell.configure(text=f"Inspection dwell {s.get('dwell_sim_s',0):.1f} / {s.get('dwell_required_s',5):.1f} simulated s")
         if not node.observe:response.configure(text=node.result or ("Supervision active" if s.get("supervision_live") else "Awaiting supervision"))
         available={"start":mode in ("IDLE","COMPLETE","BLOCKED","ABORTED"),
@@ -112,11 +117,21 @@ def main():
                         (SAFE_GOAL,"#087c75","INSPECT",-15),(BLOCKED_GOAL,"#9f3325","BLOCKED",-15)):
                     x,y=point(*goal);canvas.create_oval(x-5,y-5,x+5,y+5,outline=color,width=2)
                     canvas.create_text(x,y+offset,text=name,fill=color,font=("DejaVu Sans",9,"bold"))
-                if data.get("path"):
+                if data.get("path") and not dynamic:
                     coords=[v for p in data["path"] for v in point(*p)]
                     if len(coords)>=4:canvas.create_line(*coords,fill="#137b92",width=1)
-                x,y=point(*n["xyz"][:2]);canvas.create_oval(x-7,y-7,x+7,y+7,fill="#136eef",outline="#fff",width=2)
+                if not dynamic:
+                    x,y=point(*n["xyz"][:2]);canvas.create_oval(x-7,y-7,x+7,y+7,fill="#136eef",outline="#fff",width=2)
                 canvas.create_text(10,10,anchor="nw",text="+X →   +Y ↑",fill="#ffffff")
+            if dynamic:
+                canvas.delete("moving")
+                w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
+                scale=min(w,h)/2.5
+                def live_point(x,y):return w/2+scale*x,h/2-scale*y
+                coords=[v for p in data.get("path",[]) for v in live_point(*p)]
+                if len(coords)>=4:canvas.create_line(*coords,fill="#137b92",width=1,tags="moving")
+                x,y=live_point(*(data.get("xyz") or n["xyz"])[:2])
+                canvas.create_oval(x-7,y-7,x+7,y+7,fill="#136eef",outline="#fff",width=2,tags="moving")
         root.after(100,tick)
     def close():closed[0]=True;root.destroy()
     root.protocol("WM_DELETE_WINDOW",close);root.after(100,tick)

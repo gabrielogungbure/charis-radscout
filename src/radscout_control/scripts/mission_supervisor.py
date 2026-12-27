@@ -12,9 +12,10 @@ from rclpy.utilities import remove_ros_args
 from geometry_msgs.msg import Twist
 from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
-from mission_core import Mission, ContinuousMission, ACTIVE, IDLE_STATES
+from mission_core import Mission, ContinuousMission, DynamicMission, ACTIVE, IDLE_STATES
 from navigation_core import SAFE_GOAL, BLOCKED_GOAL
 from teleop_core import encode
+from dynamic_drive_core import encode as encode_dynamic, CMD_TOPIC as DYNAMIC_CMD, PREFIX as DYNAMIC_PREFIX
 
 PREFIX="/radscout/mission"
 LEASE_S=2.
@@ -23,16 +24,19 @@ TELEMETRY_S=1.2
 class Supervisor(Node):
     def __init__(self,out,mobility="standard"):
         super().__init__("radscout_mission_supervisor")
-        self.fsm=Mission() if mobility=="standard" else ContinuousMission();self.data={};self.received=-1e9;self.heartbeat=-1e9
+        self.dynamic=mobility=="dynamic"
+        self.fsm=DynamicMission() if self.dynamic else Mission() if mobility=="standard" else ContinuousMission();self.data={};self.received=-1e9;self.heartbeat=-1e9
         self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True)
         self.log=self.out/"mission_events.jsonl"
         self.log.touch(exist_ok=False)
         self.event_index=0;self.last_print=None;self.last_saved=None;self.enable_future=None
-        self.pub=self.create_publisher(Twist,"/cmd_vel",1)
+        self.command_topic=DYNAMIC_CMD if self.dynamic else "/cmd_vel"
+        self.drive_prefix=DYNAMIC_PREFIX if self.dynamic else "/radscout/teleop"
+        self.pub=self.create_publisher(Twist,self.command_topic,1)
         self.status=self.create_publisher(String,PREFIX+"/status",5)
-        self.sub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_data,1)
+        self.sub=self.create_subscription(String,self.drive_prefix+"/telemetry",self.on_data,1)
         self.lease_sub=self.create_subscription(Empty,PREFIX+"/heartbeat",self.on_heartbeat,1)
-        self.enable=self.create_client(Trigger,"/radscout/teleop/enable")
+        self.enable=self.create_client(Trigger,self.drive_prefix+"/enable")
         self.mission_services=[]
         for action in ("start","start_blocked","pause","resume","abort","return_home"):
             self.mission_services.append(self.create_service(Trigger,PREFIX+"/"+action,
@@ -47,7 +51,7 @@ class Supervisor(Node):
     def lease_ok(self,now):
         return now-self.heartbeat<=LEASE_S and self.count_publishers(PREFIX+"/heartbeat")==1
     def telemetry_ok(self,now):
-        return now-self.received<=TELEMETRY_S and self.count_publishers("/radscout/teleop/telemetry")==1 and not self.data.get("pose_stale")
+        return now-self.received<=TELEMETRY_S and self.count_publishers(self.drive_prefix+"/telemetry")==1 and not self.data.get("pose_stale")
     def request(self,action,response):
         now=time.monotonic();lease=self.lease_ok(now);data=self.data
         if action=="abort":
@@ -65,7 +69,7 @@ class Supervisor(Node):
         self.flush()
         return response
     def send(self,direction=None):
-        values=encode(direction,"fast");m=Twist();m.linear.x=values[0];m.angular.z=values[5]
+        values=(encode_dynamic if self.dynamic else encode)(direction,"fast");m=Twist();m.linear.x=values[0];m.angular.z=values[5]
         self.pub.publish(m)
     def flush(self):
         events=self.fsm.events
@@ -80,7 +84,7 @@ class Supervisor(Node):
                 if not self.enable_future.result().success:raise RuntimeError("Drive enable rejected")
             except Exception as e:self.fsm.fail(str(e),self.data)
             self.enable_future=None
-        if self.count_publishers("/cmd_vel")!=1 and self.fsm.state in ACTIVE:
+        if self.count_publishers(self.command_topic)!=1 and self.fsm.state in ACTIVE:
             self.fsm.halt("ABORTING","Multiple or missing drive command publishers",self.data,now)
         command,enable=self.fsm.tick(self.data,now,self.lease_ok(now),self.telemetry_ok(now))
         if enable:
@@ -104,7 +108,7 @@ class Supervisor(Node):
             tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(status,indent=2,allow_nan=False)+"\n");tmp.replace(path)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True);p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline"),default="standard")
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True);p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline","dynamic"),default="standard")
     args=p.parse_args(remove_ros_args(sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!="radscout_standing":
         raise SystemExit("Use isolated mission launch")

@@ -89,12 +89,12 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             ET.SubElement(odom, key).text = value
     if teleop and (walk_course or not pose_stream):
         raise ValueError("Teleop requires pose stream and no fixed course")
-    if walk_course or teleop:
+    if walk_course or teleop or navigation:
         profile=get_profile(walk_profile)
-        target=0. if teleop else profile.direction*profile.target_m
+        target=0. if teleop or navigation else profile.direction*profile.target_m
         n_ticks=round(profile.target_m/.05)
         # Visual-only survey markings: no collision or change to floor physics.
-        course = ET.SubElement(world, "model", name="teleop_home" if teleop else "walking_distance_scale")
+        course = ET.SubElement(world, "model", name="teleop_home" if teleop or navigation else "walking_distance_scale")
         ET.SubElement(course, "static").text = "true"
         link = ET.SubElement(course, "link", name="scale")
         def visual(name, x, y, sx, sy, color, height=.003, z=.002, parent=link, yaw=0.):
@@ -104,7 +104,7 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             m=ET.SubElement(v,"material")
             ET.SubElement(m,"ambient").text=color
             ET.SubElement(m,"diffuse").text=color
-        if teleop:
+        if teleop or navigation:
             visual("home_x",0,0,.90,.012,"0.96 0.64 0.19 1")
             visual("home_y",0,0,.012,.90,"0.96 0.64 0.19 1")
         elif profile.turning:
@@ -148,7 +148,7 @@ def build_standing_world(baseline, converted, pose_stream=False, walk_course=Fal
             camera.text=(f"{target/2} -2.25 1.50 0 0.52 1.57079632679" if target>=1.
                          else f"{target/2} -1.85 1.25 0 0.52 1.57079632679")
     if navigation:
-        if not teleop or adaptive:raise ValueError("Navigation requires compact teleoperation world")
+        if (not teleop and not balance) or adaptive:raise ValueError("Navigation requires compact teleoperation or dynamic balance world")
         for box in BOXES:
             obstacle=ET.SubElement(world,"model",name=box.name)
             ET.SubElement(obstacle,"static").text="true"

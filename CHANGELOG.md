@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.12.0 — Supervised dynamic inspection mission
+
+- Owner confirmed v0.11.1 manual Fast restart. Integrate its synchronized dynamic controller into the existing static inspection scene and supervised mission service interface, retaining all dynamic tracking/attitude/contact limits and the separate crawl and keyboard launches.
+- Drive-side observed-corridor admission and predicted smooth braking before fixed inspection/home targets; measured arrival and four-foot standing required before dwell/return. Explicit stop/recovery and exclusive command/heartbeat ownership preserved. Scope remains static, straight, simulation-only; scans and relative survey index are synthetic.
+- Combined live qualification covers blocked goal, pause/resume, inspection, five-second dwell, return, abort, lease loss and recovery; includes real read-only mission console and ten-second final standing.
+
 ## v0.11.1 — Dynamic feedback synchronisation
 
 - Owner accepted all seven v0.11.0 automated motion sessions, but a manual fast restart exceeded the unchanged 0.20 rad guard (0.213 rad). Evidence shows recurring rear-left swing tracking lag; exact old joint timing was not recorded.

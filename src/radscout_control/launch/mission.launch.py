@@ -23,9 +23,14 @@ def configure(context):
         parent=Path("log/radscout-mission");parent.mkdir(parents=True,exist_ok=True)
         report=tempfile.mkdtemp(prefix="run-",dir=parent)
     print(f"Mission evidence: {Path(report).resolve()}",flush=True)
-    navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/navigation.launch.py")),
-        launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
-                          "map_panel":"false","report_dir":report,"mobility":mobility}.items())
+    if mobility=="dynamic":
+        navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/dynamic_drive.launch.py")),
+            launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
+                "panel":"false","navigation":"true","report_dir":report}.items())
+    else:
+        navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/navigation.launch.py")),
+            launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
+                              "map_panel":"false","report_dir":report,"mobility":mobility}.items())
     supervisor=Node(package="radscout_control",executable="mission_supervisor.py",
                     arguments=["--report-dir",report,"--mobility",mobility],output="screen",emulate_tty=True)
     actions=[navigation,
@@ -33,13 +38,13 @@ def configure(context):
              supervisor]
     if show_panel:
         panel=Node(package="radscout_control",executable="mission_panel.py",
-            arguments=["--observe-only",observe_only],output="screen",emulate_tty=True)
+            arguments=["--observe-only",observe_only,"--mobility",mobility],output="screen",emulate_tty=True)
         actions.append(panel)
     return actions
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("mobility",default_value="continuous",choices=["standard","continuous","continuous-baseline"]),
+        DeclareLaunchArgument("mobility",default_value="continuous",choices=["standard","continuous","continuous-baseline","dynamic"]),
         DeclareLaunchArgument("gui",default_value="true"),
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
         DeclareLaunchArgument("panel",default_value="true",choices=["true","false"],description="Display the mission console"),

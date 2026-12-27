@@ -227,3 +227,72 @@ class ContinuousMission(Mission):
 
     def snapshot(self,data):
         return {**super().snapshot(data),"mobility":"continuous"}
+
+
+class DynamicMission(Mission):
+    """One continuously commanded, independently braked segment per phase.
+
+    Reuse the established explicit arming, dwell, pause, abort and supervision
+    state machine. A completed segment is an endpoint, not an oscillator cycle.
+    Never restart an unexpected stop or infer arrival from command duration.
+    """
+    def tick(self,data,now,lease,telemetry):
+        from dynamic_navigation_core import mission_waypoint, WAYPOINT_BRAKE, GOAL_TOL
+        if self.state in ACTIVE and (not lease or not telemetry):
+            self.halt("ABORTING","Supervision or telemetry lost; controlled deceleration",data,now)
+        if self.state not in {"OUTBOUND","RETURN"} or data.get("state")=="FAILED":
+            return super().tick(data,now,lease,telemetry)
+        n=boundary(data);state=data.get("state")
+        goal=self.goal if self.state=="OUTBOUND" else self.home
+        tolerance=GOAL_TOL if self.state=="OUTBOUND" else HOME_TOL
+        if self.step is not None:
+            s=self.step
+            if state=="RUNNING":
+                if data.get("active")!=s["direction"] or data.get("executing_cycle")!=s["cycle"]:
+                    self.halt("ABORTING","Unexpected dynamic segment",data,now)
+                    return None,False
+                if not s["started"]:
+                    s["started"]=True;self.event("segment_started",data,direction=s["direction"],requested_cycle=s["cycle"])
+                return s["direction"],False
+            if state in {"STOPPING","HOLDING"}:
+                if data.get("executing_cycle")==s["cycle"]:s["started"]=True
+                return None,False
+            if n and n["cycle"]==s["cycle"]:
+                self.event("segment_verified",data,direction=s["direction"],stop_reason=data.get("stop_reason"))
+                self.step=None
+                decision,_=mission_waypoint(n,goal,tolerance)
+                if decision=="reached" and data.get("stop_reason")==WAYPOINT_BRAKE:
+                    return self.arrive(data,n,goal)
+                self.transition("BLOCKED",data.get("stop_reason") or "Dynamic segment stopped before waypoint",data)
+                return None,False
+            if now-s["time"]>12. and not s["started"]:
+                self.halt("ABORTING","Dynamic segment admission not confirmed",data,now)
+                return None,False
+            return (None if s["started"] else s["direction"]),False
+        if n is None:return None,False
+        decision,reason=mission_waypoint(n,goal,tolerance)
+        if decision=="blocked":
+            self.transition("BLOCKED",reason,data);return None,False
+        if decision=="reached":return self.arrive(data,n,goal)
+        # The mission driver accepts only the original fixed inspection waypoint
+        # and home. No approximate or arbitrary goals enter the velocity path.
+        if (self.state=="OUTBOUND" and tuple(goal)!=SAFE_GOAL) or (self.state=="OUTBOUND" and decision!="forward") or (self.state=="RETURN" and decision!="reverse"):
+            self.transition("BLOCKED","Dynamic mission only qualifies forward inspection and reverse return",data);return None,False
+        if not data.get("neutral"):return None,False
+        if n["cycle"]-self.start_cycles>=8:
+            self.transition("BLOCKED","Dynamic mission segment limit reached",data);return None,False
+        self.step={"cycle":n["cycle"]+1,"direction":decision,"time":now,"started":False}
+        self.event("segment_requested",data,direction=decision,requested_cycle=self.step["cycle"])
+        return decision,False
+    def arrive(self,data,n,goal):
+        if self.state=="OUTBOUND":
+            self.outbound=math.dist(n["xyz"][:2],self.home)
+            self.arrival_cycle=n["cycle"];self.phase="DWELL";self.dwell_start=None
+            self.event("waypoint_reached",data,goal=list(goal),error_m=math.dist(n["xyz"][:2],goal))
+            self.transition("DWELL","Stable inspection dwell",data)
+        else:
+            self.event("home_verified",data,home=list(self.home),error_m=math.dist(n["xyz"][:2],self.home))
+            self.transition("COMPLETE","Returned; stable standing verified",data)
+        return None,False
+    def snapshot(self,data):
+        return {**super().snapshot(data),"mobility":"dynamic","gait_cycles":data.get("gait_cycles",0)}

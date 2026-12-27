@@ -31,11 +31,14 @@ from dynamic_core import (Feedback, feedback, measured_feet, limit_target, PERIO
     MAX_TILT, MAX_GYRO, MAX_YAW, MIN_CLEARANCE, PAIRS, FOOT_RADIUS, phase)
 from dynamic_drive_core import Gate, Oscillator, DriveGait, angle_delta, CMD_TOPIC, PREFIX, ARENA, START_RADIUS, align_feedback
 from pose_stream import HoldRecorder
+from survey_core import SurveyRecorder
+from navigation_ros import NavigationRecorder
+from dynamic_navigation_core import DynamicCorridor
 
 
 class DriveMonitor(BalanceMonitor):
     scope="dynamic_drive"
-    def __init__(self):
+    def __init__(self,report=None):
         super().__init__()
         self.gate=Gate()
         self.telemetry_pub=self.create_publisher(String,PREFIX+"/telemetry",10)
@@ -44,6 +47,9 @@ class DriveMonitor(BalanceMonitor):
         self.create_service(Trigger,PREFIX+"/stop",self.stop)
         self.path=[];self.cycles=0;self.session=0;self.native=None;self.metrics={}
         self.positive_feet=[]
+        self.navigation=NavigationRecorder(self,report) if report else None
+        self.survey=SurveyRecorder(report/"survey.csv") if report else None
+        self.endpoint=0
     def receive(self,msg):
         if self.count_publishers(CMD_TOPIC)!=1:
             self.gate.stop("Exactly one command publisher required");return
@@ -70,9 +76,14 @@ class DriveMonitor(BalanceMonitor):
         try:
             pose=self.buffer.fresh(timeout=0.,require_clock=True);imu=self.imu.checked(pose)
             live={"rpy":imu.rpy,"gyro":imu.gyro,"xyz":pose.xyz,"stamp_ns":imu.stamp_ns}
-            data.update(xyz=pose.xyz,yaw_deg=math.degrees(pose.rpy[2]),sim_s=pose.stamp_ns/1e9)
+            data.update(xyz=pose.xyz,yaw_deg=math.degrees(pose.rpy[2]),sim_s=pose.stamp_ns/1e9,pose_stamp_ns=pose.stamp_ns)
         except RuntimeError:
             live=None
+        if self.navigation:
+            state=data["state"]
+            data.update(gait_cycles=self.cycles,cycles=self.endpoint,mobility="dynamic",
+                executing_cycle=self.session if state in ("RUNNING","STOPPING","HOLDING") else None,
+                navigation=self.navigation.snapshot(),survey=self.survey.snapshot(),pose_stale=live is None)
         data["adaptive"]={"live":live,"contact_states":{l:("CONTACT" if l in self.positive_feet else "OPEN") for l in LEGS},
             "trim_rad":self.command,"stage":data["state"]}
         self.telemetry_pub.publish(String(data=json.dumps(data,allow_nan=False)))
@@ -112,19 +123,25 @@ def trial(args):
     g,m=load_geometries(root),mass_properties(root)
     gait=DriveGait(g,m,nominal)
     print(f"PASS: all 24 interactive direction/speed plans reachable; peak nominal joint rate {gait.preflight_live():.2f} rad/s.",flush=True)
-    rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor(out if args.navigation else None)
     executor=SingleThreadedExecutor();executor.add_node(monitor)
     stream=monitor.buffer;worker=MonitorWorker(executor,rclpy.ok,stream.fail,(ExternalShutdownException,ShutdownException));worker.start()
     joint_qos=copy(qos_profile_sensor_data);joint_qos.depth=1
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream),joint_qos=joint_qos)
     topic="/fixture_trajectory/joint_trajectory";pub=node.create_publisher(JointTrajectory,topic,1)
-    released=False;last_row=None;failure_sample=None;total_travel=0.
+    released=False;last_row=None;failure_sample=None;total_travel=0.;corridor=None
     def current(previous=-1):
         pose=guard(stream,previous,radius=ARENA,yaw_limit=math.pi+1e-6)
         monitor.checked(pose)
         return pose
     def native_record(v):
         monitor.native={"xyz":list(v[0]),"yaw_deg":math.degrees(v[1])}
+    def record_endpoint(index,v):
+        if monitor.navigation:
+            p=current()
+            monitor.navigation.record(index,p.stamp_ns,v[0],v[1],p.xyz,p.rpy[2])
+            monitor.survey.record(index,p.stamp_ns,v[0],p.xyz)
+            monitor.endpoint=index
     def contact_check(legs=LEGS):
         monitor.contacts.wait(legs,time.monotonic());monitor.checked(current())
     def publish_joints(command):
@@ -149,11 +166,14 @@ def trial(args):
         monitor.contacts.wait(LEGS,time.monotonic(),timeout=12.)
         start,init=hold_standing(node,stream,nominal,contact_check,native_pose(stream),extra_guard=monitor.checked)
         native_record(start);log("initial_hold.jsonl",init)
+        record_endpoint(0,start)
+        if monitor.navigation:corridor=DynamicCorridor(start[0][:2])
         monitor.gate.ready();print("READY — dynamic drive standing verified.",flush=True)
         while rclpy.ok():
             pose=current();monitor.positive_feet=sorted(monitor.positive())
             if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Exactly one command publisher required")
-            request=monitor.gate.start(math.hypot(*pose.xyz[:2])<START_RADIUS)
+            admission=(lambda req:corridor.admission(monitor.navigation.snapshot(),pose.xyz,pose.rpy[2],req,monitor.endpoint)) if corridor else None
+            request=monitor.gate.start(math.hypot(*pose.xyz[:2])<START_RADIUS,admit=admission)
             if request is None:
                 # Verify idle geometry instead of silently accepting drift.
                 if math.dist(pose.xyz,start[0])>.025 or abs(angle_delta(pose.rpy[2],start[1]))>.045:
@@ -182,7 +202,13 @@ def trial(args):
                 imu=monitor.checked(pose)
                 if math.hypot(*pose.xyz[:2])>=START_RADIUS:monitor.gate.stop("Arena boundary")
                 if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Command publisher unavailable or ambiguous")
+                if corridor:
+                    reason=corridor.guard(monitor.navigation.snapshot(),pose.xyz,pose.rpy[2],request.direction,
+                        oscillator.progress,t,oscillator.stopping)
+                    if reason:monitor.gate.stop(reason)
                 desired=monitor.gate.next()
+                if desired and corridor and desired!=request:
+                    monitor.gate.stop("Navigation segment command changed");desired=None
                 if desired:
                     directions.add(desired.direction);speed_presets.add(desired.speed)
                 oscillator.step(dt,desired)
@@ -271,6 +297,7 @@ def trial(args):
                 "max_tracking_error_rad":max_tracking,"max_roll_pitch_rad":max_tilt,"max_joint_pose_skew_s":max_skew,"hold":hold}
             log("sessions.jsonl",row);print("STOPPED:",json.dumps(row),flush=True)
             total_travel+=math.hypot(dx,dy);start=held;native_record(held)
+            record_endpoint(monitor.session,held)
             monitor.metrics={**monitor.metrics,"measured_speed_mps":0.,"command_mps":0.,"command_turn_rad_s":0.,
                 "paired_lifts":paired,"verified_avg_forward_mps":abs(local_forward)/last_t,"total_travel_m":total_travel}
             monitor.gate.ready(stopped=True)
@@ -295,4 +322,4 @@ def trial(args):
     return 0
 
 if __name__=="__main__":
-    raise SystemExit(main(trial_fn=trial,description=__doc__))
+    raise SystemExit(main(trial_fn=trial,description=__doc__,configure_parser=lambda p:p.add_argument("--navigation",action="store_true")))

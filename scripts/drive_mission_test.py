@@ -22,12 +22,12 @@ def require(condition,reason):
     if not condition:raise RuntimeError(reason)
 
 class Tester(Node):
-    def __init__(self):
+    def __init__(self,dynamic=False):
         super().__init__("radscout_mission_acceptance")
         self.status={};self.drive={};self.scan=None;self.map=None
         self.heartbeat=self.create_publisher(Empty,PREFIX+"/heartbeat",1)
         self.ss=self.create_subscription(String,PREFIX+"/status",self.on_status,5)
-        self.ds=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_drive,1)
+        self.ds=self.create_subscription(String,"/radscout/dynamic/telemetry" if dynamic else "/radscout/teleop/telemetry",self.on_drive,1)
         self.ls=self.create_subscription(LaserScan,"/radscout/navigation/scan",self.on_scan,10)
         self.ms=self.create_subscription(OccupancyGrid,"/radscout/navigation/map",self.on_map,
             QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))

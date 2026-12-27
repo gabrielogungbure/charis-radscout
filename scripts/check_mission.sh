@@ -8,9 +8,11 @@ source install/setup.bash
 export ROS_DOMAIN_ID=78 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST GZ_PARTITION=radscout_standing PYTHONUNBUFFERED=1
 export PYTHONPATH="$ROOT/src/radscout_control/scripts:${PYTHONPATH:-}"
 GUI="${RADSCOUT_GUI:-false}"
+PANEL="${RADSCOUT_PANEL:-$GUI}"
 MOBILITY="${RADSCOUT_MOBILITY:-continuous}"
-[[ "$MOBILITY" == standard || "$MOBILITY" == continuous || "$MOBILITY" == continuous-baseline ]] || exit 2
+[[ "$MOBILITY" == standard || "$MOBILITY" == continuous || "$MOBILITY" == continuous-baseline || "$MOBILITY" == dynamic ]] || exit 2
 [[ "$GUI" == true || "$GUI" == false ]] || exit 2
+[[ "$PANEL" == true || "$PANEL" == false ]] || exit 2
 if timeout 8s gz service -l | grep -Fxq '/world/radscout_standing/control'; then
     echo "Close the previous RadScout simulation; no unrelated process will be killed." >&2
     exit 2
@@ -41,12 +43,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid stdbuf -oL -eL timeout --foreground 1000s ros2 launch radscout_control mission.launch.py mobility:="$MOBILITY" gui:="$GUI" panel:="$GUI" automated:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
+setsid stdbuf -oL -eL timeout --foreground 1000s ros2 launch radscout_control mission.launch.py mobility:="$MOBILITY" gui:="$GUI" panel:="$PANEL" automated:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
-timeout 950s python3 -B scripts/drive_mission_test.py "$OUT" "$MOBILITY" 2>&1 | tee "$OUT/driver.log"
+if [[ "$MOBILITY" == dynamic ]]; then
+    timeout 950s python3 -B scripts/drive_dynamic_mission_test.py "$OUT" 2>&1 | tee "$OUT/driver.log"
+else
+    timeout 950s python3 -B scripts/drive_mission_test.py "$OUT" "$MOBILITY" 2>&1 | tee "$OUT/driver.log"
+fi
 test -s "$OUT/mission_summary.json"
 test ! -e "$OUT/failure.json"
 if [[ "$GUI" == true ]]; then
+    grep -Fq "MISSION PANEL VISIBLE: read-only" "$OUT/launch.log" || { echo "FAIL: mission dashboard not visible."; exit 1; }
+elif [[ "$PANEL" == true ]]; then
     grep -Fq "MISSION PANEL VISIBLE: read-only" "$OUT/launch.log" || {
         echo "FAIL: mission dashboard was requested but no visible window was confirmed." >&2
         exit 1
