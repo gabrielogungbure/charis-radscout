@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ['translation', 'steering', 'forward-regression']
+        case: ['translation', 'steering', 'forward-regression', 'gui']
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
@@ -30,7 +30,7 @@ jobs:
             ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
             ros-jazzy-ros2-control ros-jazzy-joint-state-broadcaster ros-jazzy-joint-trajectory-controller \
             ros-jazzy-robot-state-publisher ros-jazzy-gz-tools-vendor ros-jazzy-sdformat-vendor \
-            ros-jazzy-ros-gz-interfaces ros-jazzy-std-srvs python3-tk
+            ros-jazzy-ros-gz-interfaces ros-jazzy-std-srvs python3-tk xvfb xauth xdotool
       - name: Retrieve exact triggering commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,6 +48,10 @@ jobs:
         run: |
           if [[ "$RADSCOUT_DRIVE_CASES" == forward-regression ]]; then
             bash scripts/run_acceptance.sh --dynamic
+          elif [[ "$RADSCOUT_DRIVE_CASES" == gui ]]; then
+            source /opt/ros/jazzy/setup.bash
+            colcon build --symlink-install
+            xvfb-run -a bash scripts/check_dynamic_gui.sh "$GITHUB_WORKSPACE/log/radscout-acceptance/gui"
           else
             bash scripts/run_acceptance.sh --drive
           fi
