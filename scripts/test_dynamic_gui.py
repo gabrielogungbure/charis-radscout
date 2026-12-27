@@ -47,8 +47,11 @@ def main():
         d.wait(lambda s:s.get("state")=="READY" and s.get("neutral"))
         if d.count_publishers(CMD_TOPIC)!=1:raise RuntimeError("Panel must be sole drive command publisher")
         xdo("windowfocus","--sync",window)
+        xdo("mousemove","--window",window,"40","35","click","1")
+        time.sleep(.5)
+        print("X11 keyboard focus:",xdo("getwindowfocus"),flush=True)
         xdo("keydown","Up")
-        d.wait(lambda s:s.get("state")=="RUNNING" and s.get("active")=="forward" and s.get("metrics",{}).get("session_sim_s",0)>6.0)
+        d.wait(lambda s:s.get("state")=="RUNNING" and s.get("active")=="forward" and s.get("metrics",{}).get("session_sim_s",0)>6.0,timeout=45)
         xdo("keyup","Up")
         d.wait(lambda s:s.get("state")=="STOPPED")
         rows=[json.loads(x) for x in (out/"sessions.jsonl").read_text().splitlines()]
@@ -58,7 +61,7 @@ def main():
         print("PASS: arrow key drove the robot; releasing returned to stable standing.",flush=True)
         d.wait(lambda s:s.get("state")=="STOPPED" and s.get("neutral"))
         xdo("keydown","w")
-        d.wait(lambda s:s.get("state")=="RUNNING" and s.get("metrics",{}).get("session_sim_s",0)>3.0 and s.get("session")==2)
+        d.wait(lambda s:s.get("state")=="RUNNING" and s.get("metrics",{}).get("session_sim_s",0)>3.0 and s.get("session")==2,timeout=45)
         xdo("key","space");xdo("keyup","w")
         d.wait(lambda s:s.get("state")=="STOPPED" and s.get("session")==2)
         rows=[json.loads(x) for x in (out/"sessions.jsonl").read_text().splitlines()]

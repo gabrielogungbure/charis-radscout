@@ -44,7 +44,10 @@ class Panel(Node):
         self.pub.publish(msg)
 
 def main(dynamic=False):
-    rclpy.init()
+    if dynamic:
+        from rclpy.signals import SignalHandlerOptions
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    else:rclpy.init()
     node=Panel(dynamic)
     root=tk.Tk()
     root.title("RadScout | Dynamic drive" if dynamic else "RadScout | Teleoperation")
@@ -149,6 +152,7 @@ def main(dynamic=False):
         if k=="space":
             stop();return "break"
         if k in KEYS:
+            if dynamic and k not in pressed:print(f"Drive key pressed: {k}",flush=True)
             if k in release_jobs:
                 root.after_cancel(release_jobs.pop(k))
             pressed[k]=KEYS[k]
@@ -280,9 +284,16 @@ def main(dynamic=False):
         stop();root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     root.after(50,tick)
+    if dynamic:
+        root.after(100,root.focus_set)
+        # Clicking a non-focusable label/canvas must still give the operator
+        # keyboard focus. The actual GUI smoke uses this same path.
+        root.bind("<Button-1>",lambda e:root.focus_set(),add="+")
     try:root.mainloop()
+    except KeyboardInterrupt:
+        pass
     finally:
-        node.send()
+        if rclpy.ok():node.send()
         node.destroy_node()
         if rclpy.ok():rclpy.shutdown()
 

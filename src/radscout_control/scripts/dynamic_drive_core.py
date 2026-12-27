@@ -147,6 +147,13 @@ class DriveGait(Gait):
     def live_targets(self,t,a,vx,w,trim=Feedback()):
         if not all(map(math.isfinite,(t,a,vx,w))) or not 0<=a<=1 or abs(vx)>.055001 or abs(w)>.120001:raise ValueError("Invalid gait request")
         if a==0:return dict(self.feet)
+        # Reverse shifts the load toward the opposite support geometry.
+        # Blend the opposite swing bias continuously; forward/turn only
+        # retain the owner-qualified v0.10 forward geometry exactly.
+        reverse=smooth(max(0.,-vx)/.025)
+        bias=COM_X_BIAS_M*(1.-2.*reverse)
+        front_lift=LIFT+reverse*(.038-LIFT)
+        rear_lift=REAR_LIFT+reverse*(.025-REAR_LIFT)
         feet={};swing=tuple(l for l in LEGS if phase(l,t)>=DUTY)
         for l in LEGS:
             p=phase(l,t);x0,y0,z0=self.feet[l]
@@ -156,8 +163,8 @@ class DriveGait(Gait):
             else:
                 u=(p-DUTY)/(1-DUTY)
                 scale=PERIOD*DUTY*(smooth(u)-.5)-PERIOD*(1-DUTY)*(2*u**3-3*u*u+u)
-                z=(REAR_LIFT if l.startswith("r") else LIFT)*math.sin(math.pi*u)**2
-            feet[l]=(x0+a*(ux*scale+self.com[0]-COM_X_BIAS_M),y0+a*uy*scale,z0+a*z)
+                z=(rear_lift if l.startswith("r") else front_lift)*math.sin(math.pi*u)**2
+            feet[l]=(x0+a*(ux*scale+self.com[0]-bias),y0+a*uy*scale,z0+a*z)
         shift=0.
         if swing:
             p,q=(feet[l] for l in LEGS if l not in swing)

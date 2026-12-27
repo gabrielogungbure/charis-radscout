@@ -21,10 +21,16 @@ class DriveTests(unittest.TestCase):
     def test_directional_displacements(self):
         t=0.4;f=self.g.feet
         a=self.g.live_targets(t,1,.055,0);b=self.g.live_targets(t,1,-.045,0)
-        self.assertGreater(a["fl"][0],b["fl"][0])
+        self.assertGreater(self.g.live_targets(.1,1,.055,0)["fl"][0],a["fl"][0])
+        self.assertLess(self.g.live_targets(.1,1,-.045,0)["fl"][0],b["fl"][0])
         l=self.g.live_targets(t,1,0,.12);r=self.g.live_targets(t,1,0,-.12)
         self.assertGreater(l["fl"][1],r["fl"][1])
         self.assertLess(l["rr"][1],r["rr"][1])
+    def test_reverse_swing_uses_front_lift_bias(self):
+        t=.825*PERIOD
+        a=self.g.live_targets(t,1,.045,0);b=self.g.live_targets(t,1,-.045,0)
+        self.assertGreater(b["fl"][2],a["fl"][2])
+        self.assertLess(b["rr"][2],a["rr"][2])
     def test_oscillator_ramps_and_sticky_stop(self):
         req=Request("forward","fast");o=Oscillator(req)
         for _ in range(81):o.step(.04,req)

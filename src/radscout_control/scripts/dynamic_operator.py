@@ -9,6 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 import rclpy
 from rclpy.executors import SingleThreadedExecutor, ExternalShutdownException, ShutdownException
+from rclpy.signals import SignalHandlerOptions
 from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Twist
@@ -108,7 +109,7 @@ def trial(args):
     g,m=load_geometries(root),mass_properties(root)
     gait=DriveGait(g,m,nominal)
     print(f"PASS: all 24 interactive direction/speed plans reachable; peak nominal joint rate {gait.preflight_live():.2f} rad/s.",flush=True)
-    rclpy.init();monitor=DriveMonitor()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO);monitor=DriveMonitor()
     executor=SingleThreadedExecutor();executor.add_node(monitor)
     stream=monitor.buffer;worker=MonitorWorker(executor,rclpy.ok,stream.fail,(ExternalShutdownException,ShutdownException));worker.start()
     node=FixtureCheck(pose_guard=lambda:supported_pose(stream))
@@ -266,7 +267,7 @@ def trial(args):
         return 1
     except KeyboardInterrupt:
         if released:pause()
-        return 130
+        return 0
     finally:
         worker.close();node.destroy_node();monitor.destroy_node()
         if rclpy.ok():rclpy.shutdown()
