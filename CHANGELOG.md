@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.0 — Interactive dynamic drive
+
+- Preserve owner-accepted v0.10 forward trajectory and legacy crawl/mission. Generalize continuous oscillator for signed body-frame translation and rotation, with bounded speed presets, live feedback and rate limits.
+- Add isolated command topic, explicit enable, sticky deadman and measured stopping/standing, keyboard/pointer input, speed slider and separate dynamic/crawl launch modes.
+- Combined acceptance covers direction, curvature, speed changes, watchdog, stop and no-restart checks with independent native pose verification. Dynamic mission integration and live gait switching remain later tasks.
+
 ## v0.10.0 — Continuous dynamic gait qualification
 
 - Add bounded continuous diagonal gait on the original position-controlled robot. Each stance leg moves continuously rearward under the body; swing legs advance in alternating diagonal pairs. Smooth ramp-up/down and bounded online roll/pitch/yaw and height feedback.

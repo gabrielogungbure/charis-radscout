@@ -14,14 +14,21 @@ from operator_core import SPEEDS
 from teleop_core import encode, ARENA_RADIUS_M, KEYS, held_direction
 
 class Panel(Node):
-    def __init__(self):
-        super().__init__("radscout_teleop_panel")
+    def __init__(self,dynamic=False):
+        super().__init__("radscout_dynamic_panel" if dynamic else "radscout_teleop_panel")
+        self.dynamic=dynamic
+        if dynamic:
+            from dynamic_drive_core import encode as dynamic_encode, CMD_TOPIC, PREFIX
+            self.encode=dynamic_encode
+            command_topic=CMD_TOPIC;prefix=PREFIX
+        else:
+            self.encode=encode;command_topic="/cmd_vel";prefix="/radscout/teleop"
         self.data={}
         self.receipt=0.
-        self.pub=self.create_publisher(Twist,"/cmd_vel",1)
-        self.sub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_data,10)
-        self.enable=self.create_client(Trigger,"/radscout/teleop/enable")
-        self.stop=self.create_client(Trigger,"/radscout/teleop/stop")
+        self.pub=self.create_publisher(Twist,command_topic,1)
+        self.sub=self.create_subscription(String,prefix+"/telemetry",self.on_data,10)
+        self.enable=self.create_client(Trigger,prefix+"/enable")
+        self.stop=self.create_client(Trigger,prefix+"/stop")
     def on_data(self,msg):
         try:
             data=json.loads(msg.data)
@@ -31,16 +38,16 @@ class Panel(Node):
         except ValueError:
             pass
     def send(self,direction=None,speed="normal"):
-        values=encode(direction,speed)
+        values=self.encode(direction,speed)
         msg=Twist()
         msg.linear.x=values[0];msg.angular.z=values[5]
         self.pub.publish(msg)
 
-def main():
+def main(dynamic=False):
     rclpy.init()
-    node=Panel()
+    node=Panel(dynamic)
     root=tk.Tk()
-    root.title("RadScout | Teleoperation")
+    root.title("RadScout | Dynamic drive" if dynamic else "RadScout | Teleoperation")
     root.geometry("785x795")
     root.minsize(680,660)
     bg="#101820"; surface="#1c2933"; teal="#66ddcb"
@@ -52,7 +59,7 @@ def main():
     style.configure("Metric.TLabel",foreground=teal,font=("DejaVu Sans",19,"bold"))
     style.configure("TButton",padding=8,font=("DejaVu Sans",11,"bold"))
     outer=ttk.Frame(root,padding=16);outer.pack(fill="both",expand=True)
-    title=tk.StringVar(value="RadScout teleoperation")
+    title=tk.StringVar(value="RadScout dynamic drive" if dynamic else "RadScout teleoperation")
     ttk.Label(outer,textvariable=title,style="Head.TLabel").pack(anchor="w")
     state=tk.StringVar(value="Waiting for simulator")
     ttk.Label(outer,textvariable=state,wraplength=680).pack(anchor="w",pady=(4,8))
@@ -129,7 +136,7 @@ def main():
         b.bind("<Leave>",lambda e:pointer_up(e) if pointer[0] else None)
         active_buttons.append(b)
     ttk.Button(drive,text="STOP  •  SPACE",command=stop).pack(fill="x",pady=(8,4))
-    ttk.Label(drive,text="Hold WASD or arrow keys.\nCombine forward/reverse + turn for curves.\nRelease all to stop at cycle end.",
+    ttk.Label(drive,text=("Hold WASD or arrow keys.\nCombine forward/reverse + turn for curves.\nRelease all to decelerate; wait for stable standing." if dynamic else "Hold WASD or arrow keys.\nCombine forward/reverse + turn for curves.\nRelease all to stop at cycle end."),
               wraplength=218,justify="left").pack(anchor="w",pady=5)
     path=tk.Canvas(body,bg=surface,highlightthickness=1,highlightbackground="#43545e",width=370,height=340)
     path.pack(side="right",fill="both",expand=True)
@@ -220,9 +227,9 @@ def main():
         state.set(f"{status} — {detail}" if fresh else "DISCONNECTED — no motion command")
         if pending[0] is not None and pending[0].done():pending[0]=None
         enable.configure(state="normal" if fresh and status=="SUPPORTED" and pending[0] is None else "disabled")
-        slider.configure(state="normal" if status in ("READY","STOPPED","SUPPORTED") else "disabled")
+        slider.configure(state="normal" if status in (("READY","STOPPED","SUPPORTED","RUNNING") if dynamic else ("READY","STOPPED","SUPPORTED")) else "disabled")
         for b in active_buttons:b.configure(state="normal" if motion_allowed else "disabled")
-        preset=SPEEDS[speed.get()];speed_label.set(preset.capitalize())
+        preset=SPEEDS[speed.get()];speed_label.set(preset.capitalize()+(f" · {(3,4.5,5.5)[speed.get()]:g} cm/s request" if dynamic else ""))
         # Do not infer active movement from stale telemetry. Heartbeat is only
         # sent while held; idle zero also satisfies the neutral interlock.
         wanted=direction() if motion_allowed else None
@@ -234,6 +241,8 @@ def main():
         n=d.get("native")
         m=d.get("metrics") or {}
         metric.set(f"Gait: {d.get('gait','—')} | Last cycle: {m.get('last_cycle_sim_s',0.):.2f} sim s | {m.get('verified_translation_mps',0.):.4f} m/s | sway {1000*m.get('measured_sway_m',0.):.1f} mm\nLast verified world pose: X {n['xyz'][0]:+.3f} m | Y {n['xyz'][1]:+.3f} m | heading {n['yaw_deg']:+.1f}°\nTotal verified translation: {m.get('total_travel_m',0.):.3f} m" if n else "Native Gazebo verification: waiting")
+        if dynamic:
+            metric.set(f"Measured speed: {m.get('measured_speed_mps',0.)*100:.1f} cm/s  |  Target: {m.get('command_mps',0.)*100:+.1f} cm/s  |  Turn: {math.degrees(m.get('command_turn_rad_s',0.)):+.1f}°/s\nTracking: {m.get('tracking_rad',0.):.3f} rad  |  Ramp: {m.get('ramp',0.)*100:.0f}%  |  Travel: {m.get('total_travel_m',0.):.2f} m" if fresh and n else "Waiting for verified telemetry")
         survey=d.get("survey")
         if survey and not survey_visible[0]:
             title.set("RadScout supervised inspection")
