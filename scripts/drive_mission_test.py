@@ -31,7 +31,7 @@ class Tester(Node):
         self.ls=self.create_subscription(LaserScan,"/radscout/navigation/scan",self.on_scan,10)
         self.ms=self.create_subscription(OccupancyGrid,"/radscout/navigation/map",self.on_map,
             QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.clients={a:self.create_client(Trigger,PREFIX+"/"+a) for a in
+        self.mission_clients={a:self.create_client(Trigger,PREFIX+"/"+a) for a in
             ("start","start_blocked","pause","resume","abort","return_home")}
     def on_status(self,msg):self.status=json.loads(msg.data)
     def on_drive(self,msg):self.drive=json.loads(msg.data)
@@ -51,7 +51,7 @@ class Tester(Node):
         raise RuntimeError(f"Mission wait timeout: {self.status}; drive={self.drive.get('state')}, {self.drive.get('detail')}")
     def call(self,action):
         self.await_(lambda s,d:s.get("supervision_live") and s.get("telemetry_live"),timeout=15)
-        client=self.clients[action]
+        client=self.mission_clients[action]
         require(client.wait_for_service(timeout_sec=10),f"Missing service {action}")
         future=client.call_async(Trigger.Request())
         deadline=time.monotonic()+10

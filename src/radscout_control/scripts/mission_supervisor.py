@@ -33,9 +33,9 @@ class Supervisor(Node):
         self.sub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_data,1)
         self.lease_sub=self.create_subscription(Empty,PREFIX+"/heartbeat",self.on_heartbeat,1)
         self.enable=self.create_client(Trigger,"/radscout/teleop/enable")
-        self.services=[]
+        self.mission_services=[]
         for action in ("start","start_blocked","pause","resume","abort","return_home"):
-            self.services.append(self.create_service(Trigger,PREFIX+"/"+action,
+            self.mission_services.append(self.create_service(Trigger,PREFIX+"/"+action,
                 lambda req,res,action=action:self.request(action,res)))
         self.create_timer(.10,self.update)
     def on_data(self,msg):

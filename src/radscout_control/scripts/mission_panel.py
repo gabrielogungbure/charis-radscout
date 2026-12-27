@@ -21,7 +21,7 @@ class Panel(Node):
         self.sub=self.create_subscription(String,PREFIX+"/status",self.on_status,1)
         self.dsub=self.create_subscription(String,"/radscout/teleop/telemetry",self.on_drive,1)
         self.heartbeat=None if observe_only else self.create_publisher(Empty,PREFIX+"/heartbeat",1)
-        self.clients={} if observe_only else {a:self.create_client(Trigger,PREFIX+"/"+a) for a in ACTIONS}
+        self.mission_clients={} if observe_only else {a:self.create_client(Trigger,PREFIX+"/"+a) for a in ACTIONS}
         self.future=None;self.result=""
     def on_status(self,msg):
         try:self.status=json.loads(msg.data);self.receipt=time.monotonic()
@@ -31,7 +31,7 @@ class Panel(Node):
         except ValueError:pass
     def request(self,action):
         if self.observe or (self.future is not None and not self.future.done()):return
-        client=self.clients[action]
+        client=self.mission_clients[action]
         if not client.service_is_ready():self.result="Mission service not ready";return
         self.future=client.call_async(Trigger.Request());self.result="Request sent"
     def poll(self):

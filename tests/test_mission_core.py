@@ -1,5 +1,7 @@
 """Pure FSM regression using independently constructed verified boundary telemetry."""
 import unittest
+import ast
+from pathlib import Path
 import test_quasistatic_step as _fixtures
 from mission_core import Mission, boundary, DWELL_S
 from navigation_core import Mapper, BLOCKED_GOAL, SAFE_GOAL
@@ -18,6 +20,13 @@ def running(data,next_cycle):
     return {**data,"state":"RUNNING","executing_cycle":next_cycle}
 
 class MissionTests(unittest.TestCase):
+    def test_ros_node_reserved_public_properties_not_assigned(self):
+        root=Path(__file__).resolve().parents[1]
+        reserved={"clients","services","publishers","subscriptions","timers","guards","context","executor","default_callback_group"}
+        for name in ("src/radscout_control/scripts/mission_supervisor.py","src/radscout_control/scripts/mission_panel.py","scripts/drive_mission_test.py"):
+            for node in ast.walk(ast.parse((root/name).read_text())):
+                if isinstance(node,ast.Attribute) and isinstance(node.ctx,ast.Store) and isinstance(node.value,ast.Name) and node.value.id=="self":
+                    self.assertNotIn(node.attr,reserved,name)
     def test_start_only_after_explicit_lease(self):
         f=Mission();d=standing()
         self.assertEqual(f.tick(d,0,True,True),(None,False))
