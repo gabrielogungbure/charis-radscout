@@ -148,19 +148,23 @@ COMPACT_SPEED_LIMITS = {"slow":(1.5,.68), "normal":(2.4,.90), "fast":(3.5,1.08)}
 COMPACT_MIN_STAGE_S = .70
 
 
-def compact_plan_for_speed(stages,nominal,speed):
+def compact_plan_for_speed(stages,nominal,speed,*,boost=False):
     """Use less sway and remove unused stage time, keeping hard joint limits."""
     if speed not in COMPACT_SPEED_LIMITS:
         raise ValueError("Unknown speed preset")
     max_tempo,design_speed=COMPACT_SPEED_LIMITS[speed]
+    minimum=COMPACT_MIN_STAGE_S
+    if boost and speed=="fast":
+        max_tempo,design_speed,minimum=5.,1.13,.55
     peaks=_stage_peaks(stages,nominal)
     tempos=[min(max_tempo,design_speed/p if p else max_tempo,
-                stage.points[-1][0]/COMPACT_MIN_STAGE_S)
+                stage.points[-1][0]/minimum)
             for stage,p in zip(stages,peaks)]
     result=_retime(stages,tempos,nominal)
     return result,{"name":speed,"planned_cycle_s":sum(s.points[-1][0] for s in result),
                    "peak_joint_rad_s":max(_stage_peaks(result,nominal)),
-                   "stage_tempos":tempos,"minimum_stage_s":min(s.points[-1][0] for s in result)}
+                   "stage_tempos":tempos,"minimum_stage_s":min(s.points[-1][0] for s in result),
+                   "timing_profile":"boost" if boost and speed=="fast" else "standard"}
 
 
 def sway_distance(x,y,dx,dy):

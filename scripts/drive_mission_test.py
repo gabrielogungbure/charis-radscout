@@ -13,7 +13,7 @@ from std_msgs.msg import Empty, String
 from std_srvs.srv import Trigger
 from sensor_msgs.msg import LaserScan
 from nav_msgs.msg import OccupancyGrid
-from navigation_core import BEAMS, SIZE, SENSOR_FRAME, MAP_FRAME
+from navigation_core import BEAMS, SIZE, SENSOR_FRAME, MAP_FRAME, WAYPOINT_STOP
 from mission_core import DWELL_S, HOME_TOL
 from survey_core import field_index, FRAME
 
@@ -80,7 +80,7 @@ class Tester(Node):
         return n
 
 def main():
-    out=Path(sys.argv[1]);rclpy.init();d=Tester()
+    out=Path(sys.argv[1]);mobility=sys.argv[2] if len(sys.argv)>2 else "standard";rclpy.init();d=Tester()
     try:
         d.await_(lambda s,t:s.get("state")=="IDLE" and t.get("state")=="SUPPORTED" and
                  s.get("supervision_live") and s.get("telemetry_live"),timeout=170)
@@ -138,7 +138,31 @@ def main():
         require(cycles[count]["command"]=="forward" and all(c["command"]=="reverse" for c in cycles[count+1:]),"Unexpected recovery motion")
         require(all(c["lifts"]==c["placements"]==4 for c in cycles),"Incomplete foot placement")
         holds=[e for e in drive_events if e["event"]=="stopped"]
-        require([e["cycles"] for e in holds]==list(range(1,total+1)) and all(h["hold"]["duration_s"]>=10 for h in holds),"Stable cycle holds incomplete")
+        require(all(h["hold"]["duration_s"]>=10 for h in holds),"Stable cycle holds incomplete")
+        if mobility=="standard":
+            require([e["cycles"] for e in holds]==list(range(1,total+1)),"Standard stable cycle holds incomplete")
+        else:
+            # Interrupted phases must hold; uninterrupted phases must not
+            # stop between cycles. No weakening of the terminal hold.
+            expected_holds=[1,3,count,count+1,count+2]
+            if total>count+2:expected_holds.append(total)
+            require([e["cycles"] for e in holds]==expected_holds,"Continuous phase did not stop at exact intended boundaries")
+            require([e["cycles"] for e in holds if e["reason"]==WAYPOINT_STOP]==[3,count]+([total] if total>count+2 else []),
+                    "Drive-side waypoint stop evidence missing")
+        require(all(c["mobility"]==mobility for c in cycles),"Profile mismatch")
+        require(all(c["timing_profile"]==("boost" if mobility=="continuous" else "standard") for c in cycles),"Timing profile mismatch")
+        active=sum(c["sim_s"] for c in cycles[:count])
+        travel=sum(c["native_advance_m"] for c in cycles[:count])
+        # All observed mission time, including pause and dwell; stamps use
+        # the same Gazebo clock for baseline and candidate.
+        nominal_span=(scans[count]["stamp_ns"]-scans[0]["stamp_ns"])/1e9
+        # The final boundary scan precedes the final hold, so add it.
+        nominal_span+=next(h["hold"]["duration_s"] for h in holds if h["cycles"]==count)
+        speed={"active_sim_s":active,"native_travel_m":travel,"active_mps":travel/active,
+            "mission_sim_s":nominal_span,"mission_mps":travel/nominal_span,
+            "forward_mps":sum(c["native_advance_m"] for c in cycles[:3])/sum(c["sim_s"] for c in cycles[:3]),
+            "nominal_holds":sum(h["cycles"]<=count for h in holds)}
+        print(f"MOBILITY {mobility}: {speed['active_mps']:.5f} m/s active, {speed['mission_mps']:.5f} m/s mission, {speed['nominal_holds']} nominal standing holds.",flush=True)
         expected=[drive_events[0]["xyz"]]+[r["finish_xyz"] for r in cycles]
         for index,(scan,sample,xyz) in enumerate(zip(scans,samples,expected)):
             require(scan["cycle"]==int(sample["cycle"])==index and math.dist(scan["xyz"],xyz)<1e-8 and
@@ -150,7 +174,7 @@ def main():
         summary={"status":"pass","scope":"supervised static simulation, no SLAM or real radiation measurement",
             "blocked_goal":True,"pause_resume":True,"operator_abort":True,"supervision_loss":True,
             "inspection_mission":nominal,"recovery_mission":final,"cycles":total,"survey_samples":len(samples),
-            "stable_holds":len(holds),"dwell":dwell[0]}
+            "stable_holds":len(holds),"dwell":dwell[0],"mobility":mobility,"timing":speed}
         (out/"mission_summary.json").write_text(json.dumps(summary,indent=2)+"\n")
         print(f"PASS: mission and explicit recovery completed, {total} verified cycles, {len(samples)} survey samples, final home error {final['home_error_m']*100:.1f} cm.",flush=True)
     finally:

@@ -12,7 +12,7 @@ from rclpy.utilities import remove_ros_args
 from geometry_msgs.msg import Twist
 from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
-from mission_core import Mission, ACTIVE, IDLE_STATES
+from mission_core import Mission, ContinuousMission, ACTIVE, IDLE_STATES
 from navigation_core import SAFE_GOAL, BLOCKED_GOAL
 from teleop_core import encode
 
@@ -21,9 +21,9 @@ LEASE_S=2.
 TELEMETRY_S=1.2
 
 class Supervisor(Node):
-    def __init__(self,out):
+    def __init__(self,out,mobility="standard"):
         super().__init__("radscout_mission_supervisor")
-        self.fsm=Mission();self.data={};self.received=-1e9;self.heartbeat=-1e9
+        self.fsm=Mission() if mobility=="standard" else ContinuousMission();self.data={};self.received=-1e9;self.heartbeat=-1e9
         self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True)
         self.log=self.out/"mission_events.jsonl"
         self.log.touch(exist_ok=False)
@@ -104,11 +104,11 @@ class Supervisor(Node):
             tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(status,indent=2,allow_nan=False)+"\n");tmp.replace(path)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--report-dir",required=True);p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline"),default="standard")
     args=p.parse_args(remove_ros_args(sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!="radscout_standing":
         raise SystemExit("Use isolated mission launch")
-    rclpy.init();node=Supervisor(args.report_dir)
+    rclpy.init();node=Supervisor(args.report_dir,args.mobility)
     try:rclpy.spin(node)
     except KeyboardInterrupt:pass
     finally:

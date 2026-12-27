@@ -1,0 +1,85 @@
+name: RadScout continuous mobility qualification
+on:
+  push:
+    branches: ['feat/v0.9.2-fast-mobility']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobility:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [standard, continuous]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: ros:jazzy-ros-base-noble
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      RADSCOUT_MOBILITY: ${{ matrix.profile }}
+    steps:
+      - name: Install Jazzy and Harmonic controller stack
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates \
+            ros-jazzy-ament-cmake ros-jazzy-xacro python3-colcon-common-extensions \
+            ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
+            ros-jazzy-ros2-control ros-jazzy-joint-state-broadcaster ros-jazzy-joint-trajectory-controller \
+            ros-jazzy-robot-state-publisher ros-jazzy-gz-tools-vendor ros-jazzy-sdformat-vendor \
+            ros-jazzy-ros-gz-interfaces ros-jazzy-std-srvs python3-tk
+      - name: Retrieve exact triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE" --strip-components=1
+      - name: Run combined offline, build and supervised mission acceptance
+        run: bash scripts/run_acceptance.sh
+      - name: Preserve diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radscout-mobility-${{ matrix.profile }}
+          path: log/radscout-acceptance/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  compare:
+    needs: mobility
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: radscout-mobility-*
+          path: evidence
+      - name: Compare actual simulation travel and timing
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          def timing(mode):
+              p=list(Path("evidence/radscout-mobility-"+mode).rglob("mission_summary.json"))
+              assert len(p)==1,p
+              data=json.loads(p[0].read_text())
+              assert data["status"]=="pass" and data["mobility"]==mode
+              return data["timing"]
+          a,b=timing("standard"),timing("continuous")
+          active=b["active_mps"]/a["active_mps"]
+          mission=b["mission_mps"]/a["mission_mps"]
+          print(json.dumps({"baseline":a,"continuous":b,"active_speed_gain_percent":100*(active-1),"mission_speed_gain_percent":100*(mission-1)},indent=2))
+          assert active>=1.05,"Active speed did not improve by at least 5%"
+          assert mission>=1.25,"End-to-end mission speed did not improve by at least 25%"
+          assert b["nominal_holds"]<a["nominal_holds"],"No reduction in intermediate holds"
+          print("PASS: continuous mobility benchmark")
+          PY

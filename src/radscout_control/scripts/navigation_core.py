@@ -150,3 +150,34 @@ class Mapper:
                      "xyz":list(xyz),"yaw_rad":yaw,"ranges":ranges,"grid":list(self.grid),
                      "resolution":RESOLUTION,"size":SIZE,"origin":ORIGIN}
         return self.latest
+
+
+# Continuous mission admission runs in the drive process, not in the
+# asynchronous mission status consumer. Even a late command cannot carry
+# the robot beyond an already verified goal or into an unobserved corridor.
+WAYPOINT_STOP="Waypoint reached"
+HOME_TOL=.075
+MAX_SEGMENT_CYCLES=6
+
+class ContinuousCorridor:
+    def __init__(self,home):
+        self.home=tuple(home)
+        self.segment_start=None
+
+    def reason(self,snapshot,xyz,yaw,direction,cycle,starting):
+        reason=cycle_reason(snapshot,xyz,yaw,direction,cycle)
+        # Check corroboration before considering the destination. A reached
+        # waypoint may legitimately have no clearance for one further cycle.
+        if reason=="Missing corroborated boundary scan" or direction not in ("forward","reverse"):
+            return reason
+        if not snapshot or snapshot["cycle"]!=cycle:
+            return "Missing corroborated boundary scan"
+        goal=SAFE_GOAL if direction=="forward" else self.home
+        decision,why=waypoint_decision(snapshot,goal,.035 if direction=="forward" else HOME_TOL)
+        if decision=="reached":return WAYPOINT_STOP
+        if reason:return reason
+        if decision!=direction:return why if decision=="blocked" else "Requested direction would pass waypoint"
+        if starting:self.segment_start=cycle
+        if self.segment_start is None or cycle-self.segment_start>=MAX_SEGMENT_CYCLES:
+            return "Continuous segment cycle limit reached"
+        return None

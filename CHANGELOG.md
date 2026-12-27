@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.2 — Faster continuous mission mobility
+
+- Keep standard gait and mission selectable. Stream bounded compact cycles through the static corridor using an independent drive-side waypoint gate; hold for ten seconds only at waypoint, return, pause, abort, or watchdog stop.
+- Retiming uses identical geometry, 0.55 s minimum stage and 1.13 rad/s design speed below the unchanged 1.2 rad/s ceiling. Preserve contact, joint tracking, native pose, support, and occupancy checks.
+- Compare actual simulated motion and full mission time against the standard profile. No dynamic trot or hardware qualification.
+
 ## v0.9.1 — Mission console launch correction
 
 - Owner accepted the complete v0.9 mission (9 verified cycles, 10 survey samples and 2.0 cm recovery home error) but reported the console did not launch.

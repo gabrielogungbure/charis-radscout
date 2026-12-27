@@ -39,7 +39,7 @@ from adaptive_core import adapt_stage, feedback_trim, QUALIFICATION_BIAS, qualif
 from walk_profile import get_teleop_profile
 from arming_core import ArmingVerifier, nominal as nominal_start
 from survey_core import SurveyRecorder
-from navigation_core import cycle_reason
+from navigation_core import cycle_reason, ContinuousCorridor
 from navigation_ros import NavigationRecorder
 from teleop_core import DriveGate, MOTION_PROFILES, ARENA_RADIUS_M, can_start_cycle, linear_metrics, curved_metrics, native_metrics, drive_profile, local_point
 
@@ -407,10 +407,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report-dir",default="")
     p.add_argument("--gait",choices=("crawl","compact","adaptive"),default="compact")
+    p.add_argument("--mobility",choices=("standard","continuous","continuous-baseline"),default="standard")
     p.add_argument("--navigation",choices=("true","false"),default="false")
     p.add_argument("--survey",choices=("true","false"),default="false")
     p.add_argument("--qualification",choices=("true","false"),default="false")
     args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
+    if args.mobility!="standard" and (args.navigation!="true" or args.gait!="compact" or args.survey!="true"):p.error("Continuous mission requires compact navigation and survey")
     if args.navigation=="true" and args.gait!="compact":p.error("Navigation requires compact gait")
     if args.qualification=="true" and args.gait!="adaptive":p.error("Qualification requires adaptive gait")
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
@@ -435,7 +437,10 @@ def main():
         profile=drive_profile(motion,args.gait)
         base=plan_step(g,m,nominal,step_m=profile.direction*profile.stride_m,turn_rad=profile.turn_rad,compact=args.gait in ("compact","adaptive"))
         for speed in SPEEDS:
-            stages,info=(compact_plan_for_speed if args.gait in ("compact","adaptive") else plan_for_speed)(base,nominal,speed)
+            if args.gait in ("compact","adaptive"):
+                stages,info=compact_plan_for_speed(base,nominal,speed,boost=args.mobility=="continuous" and motion in ("forward","reverse"))
+            else:
+                stages,info=plan_for_speed(base,nominal,speed)
             plans[motion,speed]=stages
             metadata[f"{motion}:{speed}"]={**info, "gait":args.gait,"planned_sway_m":plan_sway(stages),"signed_stride_m":profile.direction*profile.stride_m,
                                         "turn_deg":math.degrees(profile.turn_rad),
@@ -505,6 +510,7 @@ def main():
         monitor.native={"xyz":reference[0],"yaw_deg":math.degrees(reference[1])}
         append("events.jsonl",{"event":"ready","contact_source":source,"hold":summary,"xyz":reference[0]})
         survey_endpoint(0,reference)
+        corridor=ContinuousCorridor(reference[0][:2]) if args.mobility!="standard" else None
         gate.ready()
         print("READY: unsupported stable standing verified.",flush=True)
         total_travel=0.
@@ -519,6 +525,8 @@ def main():
             admit=None
             if monitor.navigation is not None:
                 def admit(command):
+                    if corridor is not None:
+                        return corridor.reason(monitor.navigation.snapshot(),sample.xyz,sample.rpy[2],command.direction,gate.completed,state in ("READY","STOPPED"))
                     return cycle_reason(monitor.navigation.snapshot(),sample.xyz,sample.rpy[2],
                                         command.direction,gate.completed)
             cmd=gate.next_cycle(can_start_cycle(sample.xyz),admit=admit)
@@ -538,6 +546,8 @@ def main():
                 monitor.executing_cycle=n
                 print(f"CYCLE {n}: {cmd.direction} {cmd.speed}",flush=True)
                 reference,row=execute_cycle(node,stream,g,m,nominal,cmd,plans[cmd.direction,cmd.speed],n,contact_check,reference,args.gait,metadata[f"{cmd.direction}:{cmd.speed}"],adaptive=monitor if monitor.imu else None)
+                row["mobility"]=args.mobility
+                row["timing_profile"]=metadata[f"{cmd.direction}:{cmd.speed}"].get("timing_profile","standard")
                 append("cycles.jsonl",row)
                 if "qualification_result" in row:
                     monitor.recovery=row["qualification_result"]

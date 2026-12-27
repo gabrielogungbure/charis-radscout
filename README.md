@@ -8,6 +8,8 @@ Charis RadScout is an independent, open-source engineering research project. Its
 
 ## Development status
 
+**v0.9.2 — faster continuous mission mobility (qualification).** Continuous forward/return segments use an independent endpoint waypoint gate, less dwell overhead, and faster compact trajectory timing. Run `bash scripts/run_acceptance.sh --gui`; compare the original stop-every-cycle controller with `RADSCOUT_MOBILITY=standard bash scripts/run_acceptance.sh`. This is still a four-foot/three-foot quasi-static crawl, not a dynamic trot. See [mobility verification](docs/FAST_MOBILITY.md).
+
 **v0.9.1 — mission console launch correction.** Preserve parent GUI selection before child teleop switches off its own panel; add real X11 window and supervision smoke checks without a walking trial. No changes to mission, gait or sensors.
 
 **v0.9.0 accepted — supervised inspection mission.** [Mission integration](docs/MISSION_INTEGRATION.md) adds an operator mission console, explicit pause/resume/abort and return, waypoint rejection, measured inspection dwell, supervision lease and event evidence. `bash scripts/run_acceptance.sh --gui` exercises the combined mission automatically. The interactive console is launched via `ros2 launch radscout_control mission.launch.py` after building and sourcing. Owner and CI accepted all required stages (9 cycles, 10 samples, final recovery 2.0 cm); graphical launcher correction in v0.9.1.

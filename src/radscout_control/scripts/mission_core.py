@@ -4,10 +4,9 @@ No actuator access, dynamic obstacle claim or hardware safety certification.
 A mission is autonomous only within the qualified straight static-scene corridor.
 """
 import math
-from navigation_core import SAFE_GOAL, BLOCKED_GOAL, waypoint_decision
+from navigation_core import SAFE_GOAL, BLOCKED_GOAL, waypoint_decision, WAYPOINT_STOP, HOME_TOL
 
 DWELL_S=5.
-HOME_TOL=.075
 ACTIVE={"ARMING","OUTBOUND","DWELL","RETURN"}
 HALTING={"PAUSING","ABORTING"}
 IDLE_STATES={"IDLE","COMPLETE","BLOCKED","ABORTED"}
@@ -186,3 +185,45 @@ class Mission:
             "dwell_required_s":DWELL_S,"cycles":data.get("cycles",0),"drive_state":data.get("state","STARTUP"),
             "outbound_m":self.outbound,"arrival_cycle":self.arrival_cycle,
             "home_error_m":math.dist(n["xyz"][:2],self.home) if n and self.home else None}
+
+class ContinuousMission(Mission):
+    """Stream one bounded direction until the drive-side waypoint guard stops.
+
+    The ordinary mission FSM still owns arming, dwell, pause, abort, lease
+    expiry, and recovery. Actual waypoint admission remains in the driver.
+    """
+    def tick(self,data,now,lease,telemetry):
+        if self.state not in {"OUTBOUND","RETURN"} or not lease or not telemetry or data.get("state")=="FAILED":
+            return super().tick(data,now,lease,telemetry)
+        if self.step is None:
+            return super().tick(data,now,lease,telemetry)
+        s=self.step;state=data.get("state");executing=data.get("executing_cycle")
+        n=boundary(data)
+        if state=="RUNNING":
+            if data.get("active")!=s["direction"]:
+                self.halt("ABORTING","Unexpected active direction",data,now)
+                return None,False
+            if isinstance(executing,int) and (not s["started"] or executing>s["cycle"]):
+                s["cycle"]=executing;s["started"]=True
+                self.event("cycle_started",data,direction=s["direction"],requested_cycle=executing)
+            return s["direction"],False
+        if state in {"STOP_PENDING","HOLDING"}:
+            # Ensure neutral during the mandatory terminal standing hold.
+            if isinstance(executing,int):
+                s["cycle"]=max(s["cycle"],executing);s["started"]=True
+            return None,False
+        if n and (s["started"] or n["cycle"]>=s["cycle"]):
+            self.event("segment_verified",data,direction=s["direction"])
+            self.step=None
+            goal=self.goal if self.state=="OUTBOUND" else self.home
+            decision,_=waypoint_decision(n,goal,.035 if self.state=="OUTBOUND" else HOME_TOL)
+            if decision=="reached" and data.get("stop_reason")==WAYPOINT_STOP:
+                return super().tick(data,now,lease,telemetry)
+            # Any unexpected stop is latched; never automatically recommence
+            # motion after a watchdog, blocked corridor, or exhausted budget.
+            self.transition("BLOCKED",data.get("stop_reason") or "Continuous segment stopped before waypoint",data)
+            return None,False
+        return super().tick(data,now,lease,telemetry)
+
+    def snapshot(self,data):
+        return {**super().snapshot(data),"mobility":"continuous"}

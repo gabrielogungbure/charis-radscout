@@ -16,6 +16,7 @@ def configure(context):
     # Capture outer launch options before the nested navigation/teleop
     # launches set their own (shared) "panel" configuration to false.
     show_panel=LaunchConfiguration("panel").perform(context).lower()=="true"
+    mobility=LaunchConfiguration("mobility").perform(context)
     observe_only=LaunchConfiguration("automated").perform(context)
     report=LaunchConfiguration("report_dir").perform(context)
     if not report:
@@ -24,9 +25,9 @@ def configure(context):
     print(f"Mission evidence: {Path(report).resolve()}",flush=True)
     navigation=IncludeLaunchDescription(PythonLaunchDescriptionSource(str(root/"launch/navigation.launch.py")),
         launch_arguments={"gui":LaunchConfiguration("gui"),"gui_engine":LaunchConfiguration("gui_engine"),
-                          "map_panel":"false","report_dir":report}.items())
+                          "map_panel":"false","report_dir":report,"mobility":mobility}.items())
     supervisor=Node(package="radscout_control",executable="mission_supervisor.py",
-                    arguments=["--report-dir",report],output="screen",emulate_tty=True)
+                    arguments=["--report-dir",report,"--mobility",mobility],output="screen",emulate_tty=True)
     actions=[navigation,
              RegisterEventHandler(OnProcessExit(target_action=supervisor,on_exit=[EmitEvent(event=Shutdown(reason="Mission supervisor exited"))])),
              supervisor]
@@ -38,6 +39,7 @@ def configure(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument("mobility",default_value="continuous",choices=["standard","continuous","continuous-baseline"]),
         DeclareLaunchArgument("gui",default_value="true"),
         DeclareLaunchArgument("gui_engine",default_value="ogre2"),
         DeclareLaunchArgument("panel",default_value="true",choices=["true","false"],description="Display the mission console"),

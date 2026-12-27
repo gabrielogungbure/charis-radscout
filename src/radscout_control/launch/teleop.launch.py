@@ -13,12 +13,13 @@ from launch_ros.actions import Node
 def configure_operator(context):
     report_dir = LaunchConfiguration("report_dir").perform(context)
     op=Node(package="radscout_control",executable="teleop_operator.py",
-            arguments=["--gait",LaunchConfiguration("gait").perform(context),"--qualification",LaunchConfiguration("qualification").perform(context),"--survey",LaunchConfiguration("survey").perform(context),"--navigation",LaunchConfiguration("navigation").perform(context)]+(["--report-dir",report_dir] if report_dir else []),output="screen",emulate_tty=True)
+            arguments=["--mobility",LaunchConfiguration("mobility").perform(context),"--gait",LaunchConfiguration("gait").perform(context),"--qualification",LaunchConfiguration("qualification").perform(context),"--survey",LaunchConfiguration("survey").perform(context),"--navigation",LaunchConfiguration("navigation").perform(context)]+(["--report-dir",report_dir] if report_dir else []),output="screen",emulate_tty=True)
     return [RegisterEventHandler(OnProcessExit(target_action=op,on_exit=[EmitEvent(event=Shutdown(reason="Teleop operator exited"))])), op]
 
 def generate_launch_description():
     root=Path(get_package_share_directory("radscout_control"))
     return LaunchDescription([
+        DeclareLaunchArgument("mobility",default_value="standard",choices=["standard","continuous","continuous-baseline"]),
         DeclareLaunchArgument("gait",default_value="compact",choices=["compact","crawl","adaptive"]),
         DeclareLaunchArgument("navigation",default_value="false",choices=["true","false"]),
         DeclareLaunchArgument("survey",default_value="false",choices=["true","false"]),
