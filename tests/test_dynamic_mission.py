@@ -18,7 +18,7 @@ class DynamicMissionTests(unittest.TestCase):
                 self.assertEqual(observed_corridor(grid,(0.,0.),end),corridor_reason(grid,(0.,0.),end))
     def test_braking_integral_and_conservative_envelope(self):
         self.assertGreater(stopping_distance("forward",1,True),stopping_distance("forward",1))
-        self.assertAlmostEqual(stopping_distance("forward",1),.062*1.6+.009)
+        self.assertAlmostEqual(stopping_distance("forward",1),.030*1.6+.006)
         self.assertLess(stopping_distance("forward",.5),stopping_distance("forward",1))
     def test_drive_side_admission_and_braking(self):
         c=DynamicCorridor((0.,0.));n=self.d["navigation"]
@@ -27,7 +27,7 @@ class DynamicMissionTests(unittest.TestCase):
         self.assertIsNotNone(c.admission(n,(0,0,.359),0,Request("forward","slow"),0))
         self.assertIsNotNone(c.admission(n,(.1,0,.359),0,Request("forward","fast"),0))
         self.assertIsNone(c.guard(n,(.07,0,.359),0,"forward",1,3.,False))
-        self.assertEqual(c.guard(n,(.15,0,.359),0,"forward",1,4.,False),WAYPOINT_BRAKE)
+        self.assertEqual(c.guard(n,(.20,0,.359),0,"forward",1,4.,False),WAYPOINT_BRAKE)
         self.assertIsNone(c.guard(n,(.24,0,.359),0,"forward",.4,5.,True))
         with self.assertRaises(RuntimeError):c.guard(n,(.44,0,.359),0,"forward",0,5.,True)
     def test_gate_rejects_before_motion(self):
@@ -60,3 +60,14 @@ class DynamicMissionTests(unittest.TestCase):
         n=standing(1,.12,20_000_000_000);f.tick(n,2,True,True);f.tick(n,3,True,True)
         self.assertEqual(f.state,"ABORTED");self.assertEqual(f.tick(n,4,True,True),(None,False))
         self.assertTrue(f.return_home(n,True)[0]);self.assertEqual(f.tick(n,5,True,True),("reverse",False))
+
+    def test_planned_undershoot_correction_is_bounded(self):
+        f=DynamicMission();f.start(self.d,True);f.tick(self.d,0,True,True)
+        f.tick({**running(self.d,1),"active":"forward"},1,True,True)
+        end={**standing(1,.19,20_000_000_000),"stop_reason":WAYPOINT_BRAKE}
+        self.assertEqual(f.tick(end,5,True,True),(None,False))
+        self.assertTrue(f.step["correction"])
+        self.assertEqual(f.tick(end,6,True,True),("forward",False))
+        f.tick({**running(end,2),"active":"forward"},7,True,True)
+        n={**standing(2,.21,30_000_000_000),"stop_reason":WAYPOINT_BRAKE}
+        f.tick(n,10,True,True);self.assertEqual(f.state,"BLOCKED")

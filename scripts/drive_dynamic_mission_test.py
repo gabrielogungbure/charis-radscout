@@ -32,15 +32,22 @@ def main():
         d.state("COMPLETE",2);nominal=dict(d.status);count=nominal["cycles"];d.corroborate(count)
         require(nominal["dwell_sim_s"]>=5. and nominal["home_error_m"]<=HOME_TOL,"Inspection dwell or return invalid")
         rows=read_rows(out/"sessions.jsonl");mission_rows=rows[:count]
-        require(len(mission_rows)==3 and [r["initial_request"] for r in mission_rows]==["forward","forward","reverse"],
-                "Unexpected extra nominal segments")
+        # Each planned brake may perform at most one same-direction correction.
+        # Pause and resume remain independently witnessed; no unexpected stop can restart.
+        dirs=[r["initial_request"] for r in mission_rows]
+        require(3<=len(dirs)<=5 and dirs[:2]==["forward","forward"] and dirs[-1]=="reverse" and
+                dirs.count("forward") in (2,3) and dirs==sorted(dirs),
+                "Unexpected nominal segment order or count")
         require(mission_rows[0]["stop_reason"]=="Neutral command" and all(r["stop_reason"]==WAYPOINT_BRAKE for r in mission_rows[1:]),
                 "Independent waypoint braking not established")
         travel=sum(abs(r["forward_m"]) for r in mission_rows);active=sum(r["sim_s"] for r in mission_rows)
         require(travel/active>=.012,"Dynamic mission active speed below 1.2 cm/s")
         print(f"PASS: dynamic inspection at {nominal['outbound_m']:.3f} m, dwell {nominal['dwell_sim_s']:.2f} s, home error {nominal['home_error_m']:.3f} m, active {travel/active:.4f} m/s.",flush=True)
         # Abort while well into a second outbound segment, before waypoint braking.
-        d.call("start");running("OUTBOUND",3,2.7);d.call("abort");d.state("ABORTED",3)
+        d.call("start")
+        d.await_(lambda s,t:s.get("state")=="OUTBOUND" and s.get("mission_id")==3 and
+            t.get("state")=="RUNNING" and (t.get("xyz") or [-1])[0]>=.12)
+        d.call("abort");d.state("ABORTED",3)
         aborted=d.status["cycles"];d.corroborate(aborted);d.prove_idle("ABORTED",aborted)
         require(aborted==count+1,"Unexpected motion after abort")
         print("PASS: explicit abort ramp and no restart.",flush=True)

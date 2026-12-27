@@ -230,11 +230,12 @@ class ContinuousMission(Mission):
 
 
 class DynamicMission(Mission):
-    """One continuously commanded, independently braked segment per phase.
+    """Continuously commanded, independently braked segments.
 
     Reuse the established explicit arming, dwell, pause, abort and supervision
     state machine. A completed segment is an endpoint, not an oscillator cycle.
     Never restart an unexpected stop or infer arrival from command duration.
+    A planned brake that undershoots may request a bounded correction.
     """
     def tick(self,data,now,lease,telemetry):
         from dynamic_navigation_core import mission_waypoint, WAYPOINT_BRAKE, GOAL_TOL
@@ -248,6 +249,9 @@ class DynamicMission(Mission):
         if self.step is not None:
             s=self.step
             if state=="RUNNING":
+                if (not s["started"] and data.get("active")==s["direction"] and
+                    data.get("executing_cycle")==s["cycle"]-1 and now-s["time"]<1.):
+                    return s["direction"],False
                 if data.get("active")!=s["direction"] or data.get("executing_cycle")!=s["cycle"]:
                     self.halt("ABORTING","Unexpected dynamic segment",data,now)
                     return None,False
@@ -263,12 +267,19 @@ class DynamicMission(Mission):
                 decision,_=mission_waypoint(n,goal,tolerance)
                 if decision=="reached" and data.get("stop_reason")==WAYPOINT_BRAKE:
                     return self.arrive(data,n,goal)
+                if (data.get("stop_reason")==WAYPOINT_BRAKE and decision==s["direction"] and
+                    not s.get("correction") and n["cycle"]-self.start_cycles<8 and math.dist(n["xyz"][:2],goal)<=.10 and
+                    math.dist(n["xyz"][:2],goal)<s["start_error"]-.015):
+                    self.step={"cycle":n["cycle"]+1,"direction":decision,"time":now,"started":False,
+                               "correction":True,"start_error":math.dist(n["xyz"][:2],goal)}
+                    self.event("waypoint_correction",data,direction=decision,remaining_m=self.step["start_error"])
+                    return None,False
                 self.transition("BLOCKED",data.get("stop_reason") or "Dynamic segment stopped before waypoint",data)
                 return None,False
             if now-s["time"]>12. and not s["started"]:
                 self.halt("ABORTING","Dynamic segment admission not confirmed",data,now)
                 return None,False
-            return (None if s["started"] else s["direction"]),False
+            return (None if s["started"] or not data.get("neutral") else s["direction"]),False
         if n is None:return None,False
         decision,reason=mission_waypoint(n,goal,tolerance)
         if decision=="blocked":
@@ -281,7 +292,8 @@ class DynamicMission(Mission):
         if not data.get("neutral"):return None,False
         if n["cycle"]-self.start_cycles>=8:
             self.transition("BLOCKED","Dynamic mission segment limit reached",data);return None,False
-        self.step={"cycle":n["cycle"]+1,"direction":decision,"time":now,"started":False}
+        self.step={"cycle":n["cycle"]+1,"direction":decision,"time":now,"started":False,
+                   "correction":False,"start_error":math.dist(n["xyz"][:2],goal)}
         self.event("segment_requested",data,direction=decision,requested_cycle=self.step["cycle"])
         return decision,False
     def arrive(self,data,n,goal):

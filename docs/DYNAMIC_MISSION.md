@@ -23,7 +23,7 @@ Click **Start inspection**. **Pause** and **Abort / stop** initiate a bounded sm
 ## Design and limitations
 
 - Original obstacles and ideal static CPU range model. Only the existing near-axis inspection waypoint (0.25 m) and measured home are qualified.
-- Drive-side admission uses corroborated boundary scans, a conservative inflated footprint and ongoing stopping-corridor checks. Planned braking uses a smooth-ramp integral and empirical nominal speed; the measured native endpoint, not the prediction, determines success. An unexpected stop blocks the mission; no automatic retry. 
+- Drive-side admission uses corroborated boundary scans, a conservative inflated footprint and ongoing stopping-corridor checks. Planned braking uses a smooth-ramp integral and empirical nominal speed; the measured native endpoint, not the prediction, determines success. A planned brake that measurably advances but undershoots by at most 10 cm may perform one corroborated same-direction correction per phase; the original tolerance is unchanged. An unexpected stop blocks the mission; no automatic retry. 
 - Dynamic feedback synchronization, joint tracking, attitude, clearance, positive contacts and servo gain are unchanged. Each halt verifies two simulated seconds of four-foot standing per v0.11.1 and the acceptance ends with a ten-second stable hold.
 - The mission console shows live robot position, measured speed and verified segment/survey count; map and survey update only after verified endpoints. The synthetic index is dimensionless, not a dose reading.
 - Simulated static straight inspection only. Collision avoidance of moving or unknown obstacles, arbitrary waypoints, terrain, real sensors and hardware validation remain subsequent work.

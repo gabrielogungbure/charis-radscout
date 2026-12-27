@@ -10,10 +10,13 @@ MAX_SEGMENT_S=24.
 # Conservative speed envelope derived from the qualified flat-floor motion.
 # The actual braking corridor is checked against the body-centre map on each
 # sample, including all deceleration samples. These are simulation-only bounds.
-MAX_FORWARD_MPS=.085
-MAX_REVERSE_MPS=.065
-BRAKE_ALLOWANCE=.045
-STOP_BIAS=.009
+# CI measured full-amplitude stop excursions up to 55 mm forward and
+# 65 mm reverse. Reserve at least a further 35 mm at full amplitude,
+# independently of nominal endpoint prediction.
+MAX_FORWARD_MPS=.038
+MAX_REVERSE_MPS=.044
+BRAKE_ALLOWANCE=.04
+STOP_BIAS=.006
 
 def observed_corridor(grid,start,goal):
     """Equivalent inflation to the existing corridor check, visit local cells only."""
@@ -54,7 +57,7 @@ def remaining_brake_time(progress):
 
 def stopping_distance(direction,progress,conservative=False):
     speed=(MAX_FORWARD_MPS if direction=="forward" else MAX_REVERSE_MPS) if conservative else (
-        .062 if direction=="forward" else .027)
+        .030 if direction=="forward" else .030)
     return speed*remaining_brake_time(progress)+(BRAKE_ALLOWANCE if conservative else STOP_BIAS)
 
 class DynamicCorridor:
@@ -90,6 +93,6 @@ class DynamicCorridor:
         remain=sign*(goal[0]-xy[0])
         # The intent is to brake before the waypoint; the supervisor checks
         # actual corroborated endpoint tolerance and never assumes arrival.
-        if remain<=stopping_distance(direction,progress):return WAYPOINT_BRAKE
         if observed_corridor(grid,xy,end):return "Braking corridor no longer observed clear"
+        if remain<=stopping_distance(direction,progress):return WAYPOINT_BRAKE
         return None
