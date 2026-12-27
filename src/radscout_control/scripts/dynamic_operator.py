@@ -2,6 +2,7 @@
 """Lease-supervised interactive dynamic drive, isolated simulation world only."""
 import json
 import math
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -266,6 +267,9 @@ def trial(args):
         if released:pause()
         return 1
     except KeyboardInterrupt:
+        # Launch may signal twice as the GUI and world shut down together.
+        # Finish joining the worker while the ROS context is still valid.
+        signal.signal(signal.SIGINT,signal.SIG_IGN)
         if released:pause()
         return 0
     finally:

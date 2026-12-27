@@ -67,6 +67,16 @@ def main():
             raise RuntimeError(f"GUI arrow/release failed: {a}")
         print("PASS: arrow key drove the robot; releasing returned to stable standing.",flush=True)
         d.wait(lambda s:s.get("state")=="STOPPED" and s.get("neutral"))
+        # The observer sees the ROS state before Tk has consumed it. Do
+        # exactly what an operator does: wait until the displayed state
+        # has caught up, rather than treating a held key during HOLDING
+        # as a valid re-arm.
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            if "Drive panel state: STOPPED" in (out/"launch.log").read_text(errors="replace"):break
+            time.sleep(.10)
+        else:raise RuntimeError("Panel did not display STOPPED")
+        time.sleep(.35)
         key_process=subprocess.Popen(["xdotool","keydown","w","sleep","30","keyup","w"])
         d.wait(lambda s:s.get("state")=="RUNNING" and s.get("metrics",{}).get("session_sim_s",0)>3.0 and s.get("session")==2,timeout=45)
         xdo("key","space");key_process.terminate();key_process.wait(timeout=5);key_process=None;xdo("keyup","w")

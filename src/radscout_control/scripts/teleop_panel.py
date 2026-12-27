@@ -24,10 +24,11 @@ class Panel(Node):
         else:
             self.encode=encode;command_topic="/cmd_vel";prefix="/radscout/teleop"
         self.last_direction=None
+        self.last_panel_state=None
         self.data={}
         self.receipt=0.
         self.pub=self.create_publisher(Twist,command_topic,1)
-        self.sub=self.create_subscription(String,prefix+"/telemetry",self.on_data,10)
+        self.sub=self.create_subscription(String,prefix+"/telemetry",self.on_data,1 if dynamic else 10)
         self.enable=self.create_client(Trigger,prefix+"/enable")
         self.stop=self.create_client(Trigger,prefix+"/stop")
     def on_data(self,msg):
@@ -231,6 +232,9 @@ def main(dynamic=False):
         d=node.data
         fresh=time.monotonic()-node.receipt<1.0
         status=d.get("state","STARTUP") if fresh else "DISCONNECTED"
+        if dynamic and status!=node.last_panel_state:
+            print(f"Drive panel state: {status}",flush=True)
+            node.last_panel_state=status
         motion_allowed=status in ("READY","STOPPED","RUNNING")
         allowed[0]=motion_allowed
         if not motion_allowed:clear()
