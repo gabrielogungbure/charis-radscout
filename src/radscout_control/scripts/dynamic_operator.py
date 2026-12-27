@@ -147,13 +147,14 @@ def trial(args):
         monitor.gate.ready();print("READY — dynamic drive standing verified.",flush=True)
         while rclpy.ok():
             pose=current();monitor.positive_feet=sorted(monitor.positive())
-            if monitor.count_publishers(CMD_TOPIC)>1:monitor.gate.stop("Multiple command publishers")
+            if monitor.count_publishers(CMD_TOPIC)!=1:monitor.gate.stop("Exactly one command publisher required")
             request=monitor.gate.start(math.hypot(*pose.xyz[:2])<START_RADIUS)
             if request is None:
                 # Verify idle geometry instead of silently accepting drift.
                 if math.dist(pose.xyz,start[0])>.025 or abs(angle_delta(pose.rpy[2],start[1]))>.045:
                     raise RuntimeError("Uncommanded standing drift")
                 time.sleep(.04);continue
+            monitor.metrics={"session_sim_s":0.,"measured_speed_mps":0.,"command_mps":0.,"command_turn_rad_s":0.,"ramp":0.,"total_travel_m":total_travel}
             monitor.session+=1
             initial=stream.fresh(require_clock=True);heading_ref=initial.rpy[2]
             begin_ns=initial.stamp_ns;prev_pose=begin_ns;prev_joint=-1

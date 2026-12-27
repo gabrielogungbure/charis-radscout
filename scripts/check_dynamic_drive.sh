@@ -33,6 +33,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 setsid stdbuf -oL -eL timeout --foreground 900s ros2 launch radscout_control dynamic_drive.launch.py gui:="$GUI" panel:=false report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
+# Report a failed launch immediately, rather than waiting on absent telemetry.
+for _ in {1..100}; do
+    if grep -Fq 'SUPPORTED — waiting for Enable drive.' "$OUT/launch.log"; then break; fi
+    if ! kill -0 "$SIM" 2>/dev/null; then echo "Dynamic launch exited before readiness";exit 1;fi
+    sleep 1
+done
+grep -Fq 'SUPPORTED — waiting for Enable drive.' "$OUT/launch.log"
 timeout 850s python3 scripts/drive_dynamic_test.py "$OUT" "${RADSCOUT_DRIVE_CASES:-all}" | tee "$OUT/driver.log"
 test -s "$OUT/driver_summary.json"
 test ! -e "$OUT/failure.json"

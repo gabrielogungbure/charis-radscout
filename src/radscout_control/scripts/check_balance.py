@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -14,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.utilities import remove_ros_args
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu
 from ros_gz_interfaces.msg import Contacts
@@ -132,7 +134,7 @@ def main(trial_fn=None,description=__doc__,configure_parser=None):
     p=argparse.ArgumentParser(description=description)
     p.add_argument("--report-dir",type=Path)
     if configure_parser is not None:configure_parser(p)
-    args=p.parse_args()
+    args=p.parse_args(remove_ros_args(args=sys.argv)[1:])
     if os.environ.get("ROS_DOMAIN_ID")!="78" or os.environ.get("GZ_PARTITION")!=WORLD:
         raise SystemExit("Use the dedicated balance world and isolated environment.")
     import stat

@@ -46,6 +46,9 @@ class DriveTests(unittest.TestCase):
         self.assertIsNone(g.next());g.holding();g.ready(stopped=True)
         self.assertFalse(g.receive(command))
         self.assertIsNone(g.start(True))
+    def test_release_cancels_pending_start(self):
+        g=Gate();g.supported();g.enable();g.ready();g.receive(encode(None,"fast"));g.receive(encode("forward","fast"))
+        g.receive(encode(None,"fast"));self.assertIsNone(g.start(True))
     def test_opposite_and_slider(self):
         g=Gate();g.supported();g.enable();g.ready();g.receive(encode(None,"fast"))
         g.receive(encode("forward","slow"));g.start(True)

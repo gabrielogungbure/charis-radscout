@@ -26,6 +26,13 @@ cleanup(){
 trap cleanup EXIT
 setsid stdbuf -oL -eL timeout --foreground 400s ros2 launch radscout_control dynamic_drive.launch.py gui:=false panel:=true report_dir:="$OUT" >"$OUT/launch.log" 2>&1 &
 SIM=$!
+# Report a failed launch immediately, rather than waiting on absent telemetry.
+for _ in {1..100}; do
+    if grep -Fq 'SUPPORTED — waiting for Enable drive.' "$OUT/launch.log"; then break; fi
+    if ! kill -0 "$SIM" 2>/dev/null; then echo "Dynamic launch exited before readiness";exit 1;fi
+    sleep 1
+done
+grep -Fq 'SUPPORTED — waiting for Enable drive.' "$OUT/launch.log"
 timeout 360s python3 scripts/test_dynamic_gui.py "$OUT" | tee "$OUT/gui.log"
 test -s "$OUT/gui_summary.json"
 test ! -e "$OUT/failure.json"

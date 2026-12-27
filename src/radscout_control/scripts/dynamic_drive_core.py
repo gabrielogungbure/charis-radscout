@@ -87,7 +87,7 @@ class Gate:
             try:request=decode(values)
             except ValueError as e:self.stop("Rejected command: "+str(e));return False
             if self.state in ("READY","STOPPED"):
-                if request is None:self.neutral=True;self.last=self.clock()
+                if request is None:self.neutral=True;self.desired=None;self.last=self.clock()
                 elif self.neutral:self.desired=request;self.last=self.clock()
                 else:return False
             elif self.state=="RUNNING":
